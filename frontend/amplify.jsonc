@@ -1,0 +1,15 @@
+{
+  "name": "conecte-os-globais",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    // Roda `npm run build` (tsc + vite + compila server/), empacota o servidor Node (proxy TMDB)
+    // sob /api e serve o restante a partir de dist/.
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint server-dist/index.js --route /api --static-dir dist",
+    "output_directory": ".amplify"
+  },
+  "backend": {}
+}
