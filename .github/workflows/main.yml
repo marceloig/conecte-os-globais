@@ -4,15 +4,14 @@
 # - Push na main: testes + build e, se passarem, `aws amplifygen3 deploy -e production`
 #   (o build roda no Amplify, que também aplica as migrations novas no Postgres do backend).
 #
-# Pré-requisitos (uma vez, na conta AWS do app):
-#   1. Provedor OIDC do GitHub no IAM: token.actions.githubusercontent.com (audience sts.amazonaws.com).
-#   2. Role IAM que este workflow assume, com trust policy restrita a este repositório e ao
-#      environment "production" (sub = repo:marceloig/conecte-os-globais:environment:production)
-#      e permissão para o Amplify Gen 3. Veja docs/08-deploy-infraestrutura.md.
-#   3. No GitHub, Settings > Secrets and variables > Actions > Variables:
-#        AWS_DEPLOY_ROLE_ARN = arn:aws:iam::<conta>:role/<role>
-#   4. Os segredos do app (TMDB_API_TOKEN) ficam no Amplify, não no GitHub:
-#        aws amplifygen3 var set TMDB_API_TOKEN --secret -e production
+# AWS (conta 349421152267): provedor OIDC do GitHub e a role
+#   arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy
+# já existem; trust restrita a repo:marceloig/conecte-os-globais:environment:production.
+# Detalhes e política em docs/08-deploy-infraestrutura.md.
+#
+# GitHub (uma vez): environment "production" e a variável de Actions
+#   AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy
+# Segredos do app (TMDB_API_TOKEN) ficam no Amplify, não no GitHub.
 name: CI/CD Amplify Gen 3
 
 on:
