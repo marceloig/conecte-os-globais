@@ -14,8 +14,10 @@
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from "react";
 import cytoscape, { type Core, type NodeSingular } from "cytoscape";
-import { Box, Flex, Button, Popover, Table, ScrollArea, TextField } from "@radix-ui/themes";
+import { Box, Flex, Popover } from "@radix-ui/themes";
 import { PlusIcon } from "@radix-ui/react-icons";
+import VsButton from "./VsButton";
+import { fitCapped } from "@/lib/viewport";
 import axios from "axios";
 import { API_BASE } from "@/config/env";
 import {
@@ -49,10 +51,16 @@ interface ConnectionRow {
   type: NodeType;
 }
 
+/** paleta do Vídeo Show (mesmos valores de --vs-* em index.css; o Cytoscape não lê CSS vars) */
 const COLORS = {
-  ator: "#3b82f6",
-  novela: "#f97316",
-  edge: "#facc15",
+  ator: "#e24072",
+  atorLabel: "#c22d5d",
+  novela: "#3794b5",
+  novelaLabel: "#24718d",
+  edge: "#f3d539",
+  path: "#72c365",
+  pathLabel: "#3f8a35",
+  nodeBg: "#120d26",
 };
 
 /**
@@ -155,16 +163,18 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
           style: {
             width: 72,
             height: 72,
-            "background-color": "#111111",
+            "background-color": COLORS.nodeBg,
             "background-fit": "cover",
-            "border-width": 3,
+            "border-width": 4,
             label: "data(label)",
             color: "#fff",
+            "font-family": "Inter, system-ui, sans-serif",
+            "font-weight": 700,
             "font-size": 11,
             "text-valign": "bottom",
             "text-margin-y": 6,
             "text-background-opacity": 0.9,
-            "text-background-padding": "3px",
+            "text-background-padding": "4px",
             "text-background-shape": "roundrectangle",
             "text-max-width": "120px",
             shape: "ellipse",
@@ -177,17 +187,18 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
         },
         {
           selector: 'node[type = "ator"]',
-          style: { "border-color": COLORS.ator, "text-background-color": COLORS.ator },
+          style: { "border-color": COLORS.ator, "text-background-color": COLORS.atorLabel },
         },
         {
           selector: 'node[type = "novela"]',
-          style: { "border-color": COLORS.novela, "text-background-color": COLORS.novela },
+          style: { "border-color": COLORS.novela, "text-background-color": COLORS.novelaLabel, shape: "round-rectangle" },
         },
         {
           selector: "edge",
           style: {
             width: 3,
             "line-color": COLORS.edge,
+            opacity: 0.9,
             "curve-style": "straight",
           },
         },
@@ -205,8 +216,8 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
           selector: "node.on-path",
           style: {
             "border-width": 6,
-            "border-color": "#22c55e",
-            "text-background-color": "#16a34a",
+            "border-color": COLORS.path,
+            "text-background-color": COLORS.pathLabel,
             "text-background-opacity": 1,
             "z-index": 20,
           },
@@ -215,7 +226,7 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
           // arestas do caminho vencedor: verde, sólida e grossa
           selector: "edge.on-path",
           style: {
-            "line-color": "#22c55e",
+            "line-color": COLORS.path,
             width: 6,
             "line-style": "solid",
             "z-index": 20,
@@ -368,7 +379,7 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
       });
 
       cy.layout({ name: "cose", animate: false, fit: true, padding: 40 }).run();
-      cy.fit(undefined, 60);
+      fitCapped(cy, 60);
       setPopoverOpen(false);
       setFilterValue("");
       // roda a verificação APÓS o layout/fit assentarem e pintarem, senão o
@@ -385,19 +396,23 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
       if (!cy) return;
       cy.elements().remove();
       lastPathRef.current = null;
+      // tela em pé (celular): um artista em cima do outro; deitada: lado a lado
+      const portrait = cy.height() > cy.width();
+      const leftPos = portrait ? { x: 0, y: -140 } : { x: -150, y: 0 };
+      const rightPos = portrait ? { x: 0, y: 140 } : { x: 150, y: 0 };
       cy.add([
         {
           group: "nodes",
           data: nodeData({ name: left.name, type: "ator", img: left.img, direction: "left", initial: true }),
-          position: { x: -150, y: 0 },
+          position: leftPos,
         },
         {
           group: "nodes",
           data: nodeData({ name: right.name, type: "ator", img: right.img, direction: "right", initial: true }),
-          position: { x: 150, y: 0 },
+          position: rightPos,
         },
       ]);
-      cy.fit(undefined, 80);
+      fitCapped(cy, 80);
     },
     getPath: () => lastPathRef.current,
   }));
@@ -423,44 +438,50 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
             }}
           />
         </Popover.Trigger>
-        <Popover.Content>
+        <Popover.Content className="vs-card vs-popover" width="300px" maxWidth="90vw">
           {selected && (
             <>
+              <div className="vs-popover__head">
+                {selected.type === "ator" ? `Novelas de ${selected.name}` : `Elenco de ${selected.name}`}
+              </div>
               <Box mb="2">
-                <TextField.Root
-                  placeholder={`Filtrar ${selected.type === "ator" ? "novelas" : "atores"}...`}
+                <input
+                  className="vs-input"
+                  placeholder={`Filtrar ${selected.type === "ator" ? "novelas" : "artistas"}...`}
+                  aria-label={`Filtrar ${selected.type === "ator" ? "novelas" : "artistas"}`}
                   value={filterValue}
                   onChange={(e) => setFilterValue(e.target.value)}
                 />
               </Box>
-              <ScrollArea type="always" scrollbars="vertical" style={{ height: 200 }}>
-                <Table.Root>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.ColumnHeaderCell>
-                        {selected.type === "ator" ? "Novelas" : "Atores"}
-                      </Table.ColumnHeaderCell>
-                      <Table.ColumnHeaderCell></Table.ColumnHeaderCell>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {filteredRows.map((row, index) => (
-                      <Table.Row key={index}>
-                        <Table.Cell>{row.name}</Table.Cell>
-                        <Table.Cell>
-                          <Button size="1" onClick={() => addBoardNode(selected, row)}>
-                            <PlusIcon />
-                          </Button>
-                        </Table.Cell>
-                      </Table.Row>
+              <div className="vs-popover__scroll">
+                {filteredRows.length === 0 ? (
+                  <div className="vs-popover__empty">Nada para adicionar aqui.</div>
+                ) : (
+                  <ul className="vs-popover__list">
+                    {filteredRows.map((row) => (
+                      <li
+                        key={row.name}
+                        className="vs-popover__item"
+                        style={{ ["--item-color" as string]: row.type === "ator" ? COLORS.ator : COLORS.novela }}
+                      >
+                        <span>{row.name}</span>
+                        <VsButton
+                          size="sm"
+                          tone={row.type === "ator" ? "pink" : "teal"}
+                          aria-label={`Adicionar ${row.name}`}
+                          onClick={() => addBoardNode(selected, row)}
+                        >
+                          <PlusIcon />
+                        </VsButton>
+                      </li>
                     ))}
-                  </Table.Body>
-                </Table.Root>
-              </ScrollArea>
+                  </ul>
+                )}
+              </div>
               <Flex gap="3" mt="3" justify="end">
-                <Button variant="soft" color="gray" onClick={() => setPopoverOpen(false)}>
+                <VsButton tone="ghost" size="sm" onClick={() => setPopoverOpen(false)}>
                   Fechar
-                </Button>
+                </VsButton>
               </Flex>
             </>
           )}

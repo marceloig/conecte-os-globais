@@ -1,31 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import "@radix-ui/themes/styles.css";
-import { Box, Button, Container, Flex } from '@radix-ui/themes';
 import GameBoard, { type GameBoardHandle } from './components/GameBoard';
 import ModalEndGame from './components/ModalEndGame';
 import ModalHowToPlay from './components/ModalHowToPlay';
-import FuzzyText from './components/FuzzyText';
-import TvStaticBackground from './components/TvStaticBackground';
+import TvSet from './components/TvSet';
+import type { TvSignal } from './components/tvSignal';
+import VideoShowLogo from './components/VideoShowLogo';
+import VsButton from './components/VsButton';
 import { API_BASE } from "@/config/env";
 import { getRandomAtor, loadGraph, type ShortestPathResult } from "@/lib/graph";
 import axios from "axios";
-import './index.css'
+
+/** tempo do efeito de troca de canal antes de o jogo aparecer */
+const TUNING_MS = 450;
+/** Globo era o canal 4 no Rio; cada novo jogo "troca de canal" a partir dele */
+const FIRST_CHANNEL = 4;
 
 /**
- * App — loop de jogo PRESERVADO. Mudanças vs. versão ReactFlow:
- *  - O tabuleiro agora é <GameBoard> (Cytoscape) em vez de <ReactFlow>.
- *  - "Novo jogo" sorteia 2 atores LOCALMENTE (getRandomAtor), e só busca a IMAGEM
- *    de cada um no backend TMDB (preservado) — antes o /atores/random fazia as duas
- *    coisas no backend (Neo4j + TMDB).
- *  - A verificação de caminho acontece dentro do GameBoard (findFilterShortestPath
- *    local) e sobe pelo callback onWin.
+ * App — cabeçalho (logo + botões) e a TV com o tabuleiro.
+ *  - Ao abrir, baixa o grafo do backend Amplify (`loadGraph`); a TV mostra as barras de cor.
+ *  - "Novo jogo" sorteia 2 atores localmente, busca as imagens no proxy TMDB e faz a
+ *    troca de canal (chuvisco) antes de mostrar o tabuleiro.
+ *  - A verificação de caminho acontece dentro do GameBoard e sobe pelo callback onWin.
  */
 function App() {
   const boardRef = useRef<GameBoardHandle>(null);
+  const tuningTimer = useRef<number | undefined>(undefined);
   const [openDialog, setOpenDialog] = useState(false);
   const [result, setResult] = useState<ShortestPathResult | null>(null);
   const [isLoadingNewGame, setIsLoadingNewGame] = useState(false);
   const [graphStatus, setGraphStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [onAir, setOnAir] = useState<'off' | 'tuning' | 'live'>('off');
+  const [channel, setChannel] = useState(FIRST_CHANNEL);
+  const [pair, setPair] = useState<[string, string] | null>(null);
 
   /** baixa o grafo do backend Amplify (Postgres) 1x ao abrir o app */
   useEffect(() => {
@@ -38,10 +44,11 @@ function App() {
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(tuningTimer.current);
     };
   }, []);
 
-  /** busca só a imagem do ator no backend TMDB (preservado) */
+  /** busca só a imagem do ator no proxy TMDB */
   const fetchAtorImg = useCallback(async (name: string): Promise<string> => {
     try {
       const res = await axios.get(`${API_BASE}/api/v1/atores/${encodeURIComponent(name)}`);
@@ -58,9 +65,10 @@ function App() {
 
   const newGame = useCallback(async () => {
     setIsLoadingNewGame(true);
+    setOnAir('tuning');
+    window.clearTimeout(tuningTimer.current);
     try {
-      // sorteio local dos 2 atores (substitui 2x GET /atores/random do Neo4j)
-      let left = getRandomAtor();
+      const left = getRandomAtor();
       let right = getRandomAtor();
       while (right === left) right = getRandomAtor();
 
@@ -73,9 +81,12 @@ function App() {
         { name: left, type: "ator", img: leftImg, direction: "left" },
         { name: right, type: "ator", img: rightImg, direction: "right" },
       );
+      setPair([left, right]);
       setResult(null);
+      setChannel((c) => (c >= 13 ? 2 : c + 1));
     } finally {
       setIsLoadingNewGame(false);
+      tuningTimer.current = window.setTimeout(() => setOnAir('live'), TUNING_MS);
     }
   }, [fetchAtorImg]);
 
@@ -84,49 +95,51 @@ function App() {
     setOpenDialog(r.found);
   }, []);
 
+  const signal: TvSignal =
+    graphStatus === 'error'
+      ? 'error'
+      : onAir === 'off'
+        ? graphStatus === 'loading' ? 'loading' : 'idle'
+        : onAir;
+
+  const lowerThird = pair && (
+    <div className="lower-third" data-testid="lower-third">
+      <span className="lower-third__tag">HOJE</span>
+      <span className="lower-third__body">
+        {pair[0]}
+        <span className="lower-third__vs">×</span>
+        {pair[1]}
+        {" · clique num artista para ver as novelas, e numa novela para ver o elenco"}
+      </span>
+    </div>
+  );
+
   return (
-    <Container size="4">
-      <Flex direction="column">
-        <Box>
-          <FuzzyText
-            baseIntensity={0.2}
-            hoverIntensity={0.6}
-            enableHover={true}
-            fontSize={32}
-          >Conecte os Globais
-          </FuzzyText>
-        </Box>
-        <Box
-          width="100%"
-          height="90vh"
-        >
-          <div className="tv-screen-wrapper">
-            <TvStaticBackground />
-            <div className="tv-scanlines" />
-            <GameBoard ref={boardRef} onWin={handleWin} />
-            <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 4 }}>
-              <ModalHowToPlay />
-            </div>
-            <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 4 }}>
-              <Button
-                onClick={newGame}
-                loading={isLoadingNewGame || graphStatus === 'loading'}
-                disabled={graphStatus !== 'ready'}
-                variant='classic'
-                color='amber'
-              >
-                {graphStatus === 'error'
-                  ? 'Erro ao carregar o grafo'
-                  : isLoadingNewGame || graphStatus === 'loading'
-                    ? 'Carregando...'
-                    : 'Novo jogo'}
-              </Button>
-            </div>
-          </div>
-          <ModalEndGame open={openDialog} onOpenChange={setOpenDialog} result={result} />
-        </Box>
-      </Flex>
-    </Container>
+    <div className="vs-page">
+      <header className="vs-header">
+        <VideoShowLogo />
+        <nav className="vs-header__controls" aria-label="Controles do jogo">
+          <VsButton
+            onClick={newGame}
+            loading={isLoadingNewGame || graphStatus === 'loading'}
+            disabled={graphStatus !== 'ready'}
+          >
+            {graphStatus === 'loading' ? 'Carregando' : 'Novo jogo'}
+          </VsButton>
+          <ModalHowToPlay />
+        </nav>
+      </header>
+
+      <TvSet signal={signal} channel={channel} lowerThird={lowerThird}>
+        <GameBoard ref={boardRef} onWin={handleWin} />
+      </TvSet>
+
+      <ModalEndGame open={openDialog} onOpenChange={setOpenDialog} result={result} />
+
+      <footer className="vs-footer">
+        Projeto de fã, sem vínculo com a Globo. Imagens: TMDB.
+      </footer>
+    </div>
   );
 }
 

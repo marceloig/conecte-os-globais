@@ -30,7 +30,7 @@ One **AWS Amplify Gen 3** app (`conecte-os-globais`, config in `frontend/amplify
 | `frontend/migrations/` | Postgres schema, RLS and graph seed (never edit an applied file) |
 | `frontend/src/lib/graph.ts` | Graph loading + Cytoscape headless queries |
 | `frontend/src/lib/backend.ts` | Amplify backend client |
-| `frontend/src/components/` | React components (GameBoard, modals, FuzzyText) |
+| `frontend/src/components/` | React components (GameBoard, TvSet, modals, VideoShowLogo, VsButton). Theme colors are CSS vars `--vs-*` in `src/index.css` |
 | `frontend/server/` | Hono API (`/api/v1/health`, `/api/v1/atores/:name`, `/api/v1/novelas/:name`) |
 | `docs/` | Full technical documentation |
 

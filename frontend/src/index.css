@@ -1,57 +1,657 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 @import "tw-animate-css";
 
-/* ===== Old TV Screen ===== */
-.tv-screen-wrapper {
+/* =====================================================================
+ * Conecte os Globais — tema "Vídeo Show": TV de tela plana passando um sinal analógico
+ *
+ * Paleta tirada do logo do Vídeo Show (TV Globo, 1983–2019): as 8 barras
+ * do fundo e as 8 listras do "OO" do logo.
+ * ===================================================================== */
+:root {
+  /* barras largas do fundo */
+  --vs-purple: #6e65be;
+  --vs-lilac: #a572db;
+  --vs-pink: #e24072;
+  --vs-orange: #f3753a;
+  --vs-mustard: #d59d46;
+  --vs-green: #a1c16b;
+  --vs-teal: #3794b5;
+  --vs-sky: #4fbde0;
+
+  /* listras do logo (mais saturadas) */
+  --vs-s1: #bf60a4;
+  --vs-s2: #e7689f;
+  --vs-s3: #ee8d25;
+  --vs-s4: #f3d539;
+  --vs-s5: #c1d542;
+  --vs-s6: #72c365;
+  --vs-s7: #3997b0;
+  --vs-s8: #51c3dd;
+
+  /* tons de apoio (texto branco legível em cima) */
+  --vs-pink-deep: #c22d5d;
+  --vs-teal-deep: #24718d;
+  --vs-ink: #120d26;
+  --vs-night: #1b1538;
+  --vs-cabinet: #2b2253;
+  --vs-cabinet-hi: #3d3172;
+  --vs-osd: #7dff7a;
+
+  --vs-font-display: "Bungee", "Arial Black", system-ui, sans-serif;
+  --vs-font-osd: "VT323", "Courier New", monospace;
+  --vs-font-body: "Inter", system-ui, sans-serif;
+
+  --vs-stripes: linear-gradient(
+    90deg,
+    var(--vs-s1) 0 12.5%, var(--vs-s2) 0 25%, var(--vs-s3) 0 37.5%, var(--vs-s4) 0 50%,
+    var(--vs-s5) 0 62.5%, var(--vs-s6) 0 75%, var(--vs-s7) 0 87.5%, var(--vs-s8) 0 100%
+  );
+  --vs-bars: linear-gradient(
+    90deg,
+    var(--vs-purple) 0 12.5%, var(--vs-lilac) 0 25%, var(--vs-pink) 0 37.5%, var(--vs-orange) 0 50%,
+    var(--vs-mustard) 0 62.5%, var(--vs-green) 0 75%, var(--vs-teal) 0 87.5%, var(--vs-sky) 0 100%
+  );
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--vs-font-body);
+  color: #fff;
+  /* barras do Vídeo Show escurecidas, como a parede de um estúdio à meia-luz */
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(18, 13, 38, 0.55) 0%, rgba(18, 13, 38, 0.92) 70%),
+    var(--vs-bars);
+  background-attachment: fixed;
+}
+
+/* Radix Themes desenha o próprio fundo: deixamos transparente para ver as barras */
+.radix-themes { background: transparent; --default-font-family: var(--vs-font-body); }
+
+/* ===================================================================== *
+ * Layout da página: cabeçalho (logo + botões), TV ocupando o resto, rodapé
+ * ===================================================================== */
+.vs-page {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 8px;
+}
+
+.vs-header {
+  width: 100%;
+  max-width: 1600px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.vs-header__controls {
+  display: flex;
+  gap: 12px;
+}
+
+.vs-footer {
+  font-size: 12px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+/* ===================================================================== *
+ * Logo no estilo do Vídeo Show
+ * ===================================================================== */
+.vs-logo {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+  font-family: var(--vs-font-display);
+  font-weight: 400;
+  color: #fff;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  user-select: none;
+}
+
+.vs-logo__top {
+  font-size: clamp(11px, 1.4vw, 15px);
+  letter-spacing: 0.25em;
+  margin-bottom: 4px;
+}
+
+.vs-logo__main {
+  display: flex;
+  align-items: center;
+  gap: 0.04em;
+  font-size: clamp(30px, 3.6vw, 46px);
+  letter-spacing: 0.02em;
+}
+
+/* o "O" vira o bloco de listras, como o "OO" do logo original */
+.vs-logo__stripes {
+  display: inline-block;
+  width: 1.15em;
+  height: 0.74em;
+  margin: 0 0.04em;
+  border-radius: 0.08em;
+  background: var(--vs-stripes);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* ===================================================================== *
+ * TV de tela plana 16:9
+ *
+ * .tv__stage é um container de tamanho: a moldura ocupa o maior 16:9 que cabe
+ * nele (min(100cqw, 100cqh × 16/9)), então a tela cresce com a janela.
+ * ===================================================================== */
+.tv {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1600px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tv__stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.tv__frame {
+  position: relative;
+  width: min(100cqw, 100cqh * 16 / 9);
+  aspect-ratio: 16 / 9;
+  padding: 12px 12px 22px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #24242c 0%, #0c0c11 100%);
+  box-shadow:
+    0 0 0 1px #3a3a46,
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 50px rgba(0, 0, 0, 0.6);
+  isolation: isolate;
+}
+
+/* luz ambiente atrás da TV nas cores das listras */
+.tv__frame::before {
+  content: "";
+  position: absolute;
+  inset: 6% 4%;
+  z-index: -1;
+  border-radius: 40px;
+  background: var(--vs-stripes);
+  filter: blur(70px);
+  opacity: 0.35;
+}
+
+/* marca e LED na borda de baixo */
+.tv__badge {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  font-family: var(--vs-font-display);
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  color: #8a8a99;
+  user-select: none;
+  pointer-events: none;
+}
+.tv__led {
+  position: absolute;
+  right: 18px;
+  bottom: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff4b4b;
+  box-shadow: 0 0 6px #ff4b4b;
+}
+.tv__led--on {
+  background: #6dff8a;
+  box-shadow: 0 0 6px #6dff8a;
+}
+
+/* pé central */
+.tv__stand {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tv__stand::before {
+  content: "";
+  width: 64px;
+  height: 18px;
+  background: linear-gradient(90deg, #15151b, #2b2b35, #15151b);
+}
+.tv__stand::after {
+  content: "";
+  width: 260px;
+  height: 8px;
+  border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(180deg, #34343f, #111116);
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.5);
+}
+
+/* ===================================================================== *
+ * Tela CRT
+ * ===================================================================== */
+.tv__screen {
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 12px;
   overflow: hidden;
-  border: 8px solid #222;
-  box-shadow:
-    inset 0 0 60px rgba(0, 0, 0, 0.4),
-    0 4px 24px rgba(0, 0, 0, 0.6);
-  background: #3a3a3a;
-}
-
-/* Force ReactFlow's background to be transparent so the static canvas shows */
-.tv-screen-wrapper .react-flow {
-  background: transparent !important;
-}
-
-/* Vignette — darkens edges like a curved CRT glass */
-.tv-screen-wrapper::after {
-  content: '';
-  position: absolute;
-  inset: 0;
   border-radius: 4px;
-  background: radial-gradient(
-    ellipse at center,
-    transparent 60%,
-    rgba(0, 0, 0, 0.45) 100%
-  );
-  pointer-events: none;
-  z-index: 3;
+  background: radial-gradient(ellipse at center, #2a2257 0%, #140f2e 75%);
+  isolation: isolate;
+  animation: crt-on 700ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 
-/* ===== Scanlines ===== */
-.tv-scanlines {
+/* camadas por cima do conteúdo (todas decorativas) */
+.tv__fx {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
-  background-image:
-    repeating-linear-gradient(
-      0deg,
-      rgba(0, 0, 0, 0.08) 0px,
-      rgba(0, 0, 0, 0.08) 1px,
-      transparent 1px,
-      transparent 3px
-    );
+  border-radius: inherit;
+}
+
+/* linhas de varredura + máscara RGB de fósforo */
+.tv__scanlines {
+  z-index: 5;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(255, 0, 60, 0.035) 0 1px, rgba(0, 255, 90, 0.035) 1px 2px, rgba(0, 120, 255, 0.035) 2px 3px);
+  mix-blend-mode: multiply;
+}
+
+/* faixa clara que rola devagar, como sinal mal sintonizado */
+.tv__rollbar {
+  z-index: 6;
+  background: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0.1) 50%, transparent 56%);
+  background-size: 100% 220%;
+  animation: crt-roll 9s linear infinite;
+}
+
+/* bordas escurecidas do vidro curvo */
+.tv__vignette {
+  z-index: 7;
+  background: radial-gradient(ellipse at center, transparent 65%, rgba(0, 0, 0, 0.4) 100%);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.5);
+}
+
+/* reflexo de luz no vidro */
+.tv__glare {
+  z-index: 8;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 18%, transparent 34%);
+}
+
+/* cintilação leve do tubo */
+.tv__flicker {
+  z-index: 9;
+  background: rgba(255, 255, 255, 0.02);
+  animation: crt-flicker 120ms steps(2) infinite;
+}
+
+/* troca de canal: tela pula, estoura brilho e mostra chuvisco */
+.tv__screen--tuning .tv__content {
+  animation: crt-tune 450ms steps(6) both;
+  filter: brightness(1.5) contrast(1.4) saturate(0.4);
+}
+
+.tv__content {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+/* ===================================================================== *
+ * OSD (textos verdes de TV)
+ * ===================================================================== */
+.tv__osd {
+  position: absolute;
+  z-index: 4;
+  top: 14px;
+  font-family: var(--vs-font-osd);
+  font-size: 28px;
+  line-height: 1;
+  color: var(--vs-osd);
+  letter-spacing: 0.06em;
+  text-shadow: 2px 0 rgba(255, 0, 80, 0.55), -2px 0 rgba(0, 200, 255, 0.55), 0 0 8px rgba(125, 255, 122, 0.6);
+  pointer-events: none;
+  user-select: none;
+}
+.tv__osd--left { left: 22px; }
+.tv__osd--right { right: 22px; display: flex; align-items: center; gap: 8px; }
+.tv__osd-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff3b3b;
+  box-shadow: 0 0 8px #ff3b3b;
+  animation: osd-blink 1.2s steps(2) infinite;
+}
+.tv__osd--error { color: #ff6b6b; }
+
+/* ===================================================================== *
+ * Barras de cor (sem sinal)
+ * ===================================================================== */
+.color-bars {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-rows: 1fr 14% 18%;
+}
+.color-bars__top { background: var(--vs-bars); }
+.color-bars__mid {
+  background: linear-gradient(
+    90deg,
+    var(--vs-sky) 0 12.5%, #141028 0 25%, var(--vs-green) 0 37.5%, #141028 0 50%,
+    var(--vs-orange) 0 62.5%, #141028 0 75%, var(--vs-lilac) 0 87.5%, #141028 0 100%
+  );
+}
+.color-bars__low {
+  background: linear-gradient(90deg, #0d0a1c 0 20%, #f2f2f2 0 34%, var(--vs-purple) 0 48%, #0d0a1c 0 80%, #2a2350 0 100%);
+}
+.color-bars__card {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  transform: translate(-50%, -50%);
+  padding: 16px 26px 14px;
+  border-radius: 10px;
+  background: rgba(10, 8, 22, 0.88);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  max-width: 86%;
+}
+.color-bars__title {
+  margin: 0 0 6px;
+  font-family: var(--vs-font-osd);
+  font-size: clamp(30px, 5vw, 46px);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: #fff;
+  text-shadow: 2px 0 rgba(255, 0, 80, 0.6), -2px 0 rgba(0, 200, 255, 0.6);
+}
+.color-bars__hint {
+  margin: 0;
+  font-size: 15px;
+  opacity: 0.9;
+}
+
+/* ===================================================================== *
+ * Tarja inferior (lower third) estilo revista eletrônica
+ * ===================================================================== */
+.lower-third {
+  position: absolute;
+  z-index: 4;
+  left: 22px;
+  right: 22px;
+  bottom: 22px;
+  display: flex;
+  align-items: stretch;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.lower-third__tag {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 6px 14px;
+  font-family: var(--vs-font-display);
+  font-size: 14px;
+  color: #fff;
+  background: var(--vs-pink-deep);
+}
+.lower-third__body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 14px 9px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--vs-ink);
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lower-third__body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--vs-stripes);
+}
+.lower-third__vs { color: var(--vs-pink-deep); margin: 0 6px; }
+
+
+
+/* ===================================================================== *
+ * Botões
+ * ===================================================================== */
+.vs-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 14px 12px;
+  border: 0;
+  border-radius: 12px;
+  font-family: var(--vs-font-display);
+  font-size: 15px;
+  line-height: 1.1;
+  color: #fff;
+  cursor: pointer;
+  background: var(--btn-bg, var(--vs-pink-deep));
+  box-shadow: 0 5px 0 var(--btn-shadow, #7d1a3b), 0 8px 14px rgba(0, 0, 0, 0.4);
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+}
+.vs-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.vs-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--btn-shadow, #7d1a3b), 0 3px 6px rgba(0, 0, 0, 0.4);
+}
+.vs-btn:focus-visible { outline: 3px solid var(--vs-s4); outline-offset: 3px; }
+.vs-btn:disabled { cursor: not-allowed; filter: saturate(0.35) brightness(0.8); }
+.vs-btn--teal { --btn-bg: var(--vs-teal-deep); --btn-shadow: #144456; }
+.vs-btn--ghost { --btn-bg: #3a3160; --btn-shadow: #1c1638; }
+.vs-btn--sm { min-height: 34px; padding: 6px 10px 8px; font-size: 13px; border-radius: 9px; }
+
+.vs-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 700ms linear infinite;
+}
+
+/* ===================================================================== *
+ * Popover de conexões e modais
+ * ===================================================================== */
+.vs-card {
+  --color-panel-solid: var(--vs-night);
+  background: var(--vs-night);
+  color: #fff;
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px #3a2f6b, 0 18px 40px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.vs-card::before {
+  content: "";
+  display: block;
+  height: 8px;
+  margin: calc(var(--dialog-content-padding, 16px) * -1) calc(var(--dialog-content-padding, 16px) * -1) 14px;
+  background: var(--vs-stripes);
+}
+.vs-popover.vs-card::before { margin: -12px -12px 12px; height: 6px; }
+
+.vs-card__title {
+  margin: 0 0 8px;
+  font-family: var(--vs-font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.03em;
+}
+.vs-card__subtitle {
+  font-family: var(--vs-font-osd);
+  font-size: 22px;
+  color: var(--vs-s4);
+  letter-spacing: 0.05em;
+}
+
+.vs-popover__head {
+  font-family: var(--vs-font-display);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.vs-popover__scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #3a2f6b transparent;
+}
+.vs-popover__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vs-popover__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px 6px 10px;
+  border-left: 4px solid var(--item-color, var(--vs-teal));
+  border-radius: 4px;
+}
+.vs-popover__item:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
+.vs-popover__item + .vs-popover__item { margin-top: 2px; }
+.vs-popover__empty { opacity: 0.7; font-size: 13px; padding: 8px 2px; }
+
+.vs-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 2px solid #3a2f6b;
+  background: #0f0b22;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+.vs-input:focus-visible { outline: none; border-color: var(--vs-sky); }
+
+.vs-chip {
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--chip-bg, var(--vs-teal-deep));
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3);
+}
+.vs-chip--ator { --chip-bg: var(--vs-pink-deep); }
+.vs-chip--novela { --chip-bg: var(--vs-teal-deep); }
+
+.vs-grau {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #0f0b22;
+  font-family: var(--vs-font-osd);
+  font-size: 24px;
+  color: var(--vs-osd);
+}
+
+.vs-legend { display: flex; gap: 14px; justify-content: center; font-size: 13px; opacity: 0.85; }
+.vs-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+/* ===================================================================== *
+ * Animações
+ * ===================================================================== */
+@keyframes crt-on {
+  0%   { transform: scale(1, 0.005); filter: brightness(6); }
+  45%  { transform: scale(1, 0.005); filter: brightness(6); }
+  70%  { transform: scale(1, 1.05); filter: brightness(2); }
+  100% { transform: scale(1, 1); filter: brightness(1); }
+}
+@keyframes crt-roll {
+  from { background-position: 0 -120%; }
+  to   { background-position: 0 120%; }
+}
+@keyframes crt-flicker {
+  0%   { opacity: 0.6; }
+  100% { opacity: 1; }
+}
+@keyframes crt-tune {
+  0%   { transform: translate(0, 0) skewX(0); }
+  20%  { transform: translate(-6px, -14%) skewX(6deg); }
+  40%  { transform: translate(5px, 9%) skewX(-4deg); }
+  60%  { transform: translate(-3px, -5%) skewX(2deg); }
+  80%  { transform: translate(2px, 2%) skewX(0); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes osd-blink { 50% { opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tv__screen,
+  .tv__rollbar,
+  .tv__flicker,
+  .tv__osd-dot,
+  .tv__screen--tuning .tv__content { animation: none; }
+}
+
+/* ===================================================================== *
+ * Telas pequenas e celular em pé
+ * ===================================================================== */
+@media (max-width: 820px) {
+  .vs-page { padding: 10px 8px 6px; gap: 8px; }
+  .vs-header { flex-direction: column; gap: 8px; }
+  .vs-header .vs-logo { align-items: center; }
+  .vs-header__controls { width: 100%; }
+  .vs-header__controls > * { flex: 1; }
+  .tv__stand { display: none; }
+  .tv__osd { font-size: 22px; top: 10px; }
+  .lower-third { left: 10px; right: 10px; bottom: 12px; }
+  .lower-third__tag { font-size: 12px; padding: 6px 10px; }
+  .lower-third__body { font-size: 12px; }
+}
+
+/* em pé, uma tela 16:9 ficaria minúscula: a tela ocupa todo o espaço */
+@media (max-width: 820px) and (orientation: portrait) {
+  .tv__frame { width: 100cqw; height: 100cqh; aspect-ratio: auto; padding: 8px 8px 18px; }
 }

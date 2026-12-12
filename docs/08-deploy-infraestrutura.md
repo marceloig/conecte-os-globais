@@ -108,40 +108,67 @@ O job `deploy` usa o GitHub environment `production`, instala a AWS CLI v2 mais 
 guardadas no GitHub. O build roda no Amplify, que injeta as variáveis e os segredos do
 ambiente.
 
-### Configuração única
+### Configuração
 
-1. **Provedor OIDC do GitHub no IAM** da conta `349421152267`:
-   URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
-2. **Role IAM** para o workflow, com trust policy restrita a este repositório e ao
-   environment `production`:
+Já criados na conta `349421152267`:
 
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [{
-       "Effect": "Allow",
-       "Principal": { "Federated": "arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com" },
-       "Action": "sts:AssumeRoleWithWebIdentity",
-       "Condition": { "StringEquals": {
-         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-         "token.actions.githubusercontent.com:sub": "repo:marceloig/conecte-os-globais:environment:production"
-       } }
-     }]
-   }
-   ```
+| Recurso | Valor |
+|---|---|
+| Provedor OIDC | `arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com` (audience `sts.amazonaws.com`) |
+| Role | `arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy` (sessão de 1 h) |
+| Política inline | `amplifygen3-deploy-production` |
 
-   Permissões: as ações `amplifygen3:*` que o `deploy` chama, com `Resource` limitado ao
-   app e ao ambiente `production`
-   (`arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production`
-   e `.../environment/production/*`). Ponto de partida, conforme o
-   [guia de IAM do backend](https://docs.aws.amazon.com/amplify/latest/userguide/security_iam_backend.html):
-   `amplifygen3:CreateDeployment` e `amplifygen3:GetDeployment`, mais as que o `deploy`
-   usa antes disso (`GetApp`, `CreateSourceUpload`). Rode o workflow uma vez e acrescente
-   o que o erro de `AccessDenied` apontar.
-3. **No GitHub** (Settings → Secrets and variables → Actions → *Variables*):
-   `AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/<nome-da-role>`.
-4. **Environment `production`** no GitHub (Settings → Environments). Opcional: exigir
-   aprovação manual antes do deploy.
+**Trust policy**: só o environment `production` deste repositório assume a role.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "GitHubActionsProductionEnvironment",
+    "Effect": "Allow",
+    "Principal": { "Federated": "arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com" },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": { "StringEquals": {
+      "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+      "token.actions.githubusercontent.com:sub": "repo:marceloig/conecte-os-globais:environment:production"
+    } }
+  }]
+}
+```
+
+**Permissões**: exatamente as chamadas que um `deploy -e production` faz (levantadas no
+CloudTrail), limitadas ao app e ao ambiente `production`. `CreateSourceUpload` não aceita
+restrição por recurso, por isso usa `*`.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "ReadApp", "Effect": "Allow", "Action": ["amplifygen3:GetApp"],
+      "Resource": "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais" },
+    { "Sid": "UploadSource", "Effect": "Allow", "Action": ["amplifygen3:CreateSourceUpload"], "Resource": "*" },
+    { "Sid": "DeployProduction", "Effect": "Allow",
+      "Action": ["amplifygen3:CreateDeployment", "amplifygen3:ListAliases"],
+      "Resource": "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production" },
+    { "Sid": "WatchProductionDeployment", "Effect": "Allow",
+      "Action": ["amplifygen3:GetDeployment", "amplifygen3:GetAlias"],
+      "Resource": [
+        "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production/deployment/*",
+        "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production/alias/*"
+      ] }
+  ]
+}
+```
+
+A role **não** pode publicar em `preview`, apagar o app, mexer em variáveis/segredos nem
+ler dados do banco (`amplifygen3:Connect`). Se uma versão nova da CLI passar a chamar outra
+ação, o job falha com `AccessDenied` nomeando a ação: acrescente-a na política.
+
+**No GitHub** (uma vez):
+
+1. Settings → Environments → criar `production` (opcional: exigir aprovação manual).
+2. Settings → Secrets and variables → Actions → *Variables* →
+   `AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy`.
 
 Alternativa sem workflow: conectar o repositório ao app
 (`aws amplifygen3 app edit --git https://github.com/marceloig/conecte-os-globais --git-branch main`),

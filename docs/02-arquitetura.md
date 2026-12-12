@@ -55,8 +55,9 @@ O app inteiro é um único app do **AWS Amplify Gen 3** (`conecte-os-globais`), 
 | `lib/graph.ts` | Lê `nodes`/`edges` pela Data API (paginado), monta o Cytoscape **headless** e expõe as consultas de grafo |
 | `components/ModalEndGame.tsx` | Modal de vitória (grau de separação + compartilhamento) |
 | `components/ModalHowToPlay.tsx` | Instruções de como jogar |
-| `components/FuzzyText.tsx` | Título animado com efeito CRT via Canvas |
-| `components/TvStaticBackground.tsx` | Fundo de estática/scanlines |
+| `components/TvSet.tsx` | TV de tela plana 16:9 com sinal analógico (OSD, barras de cor, tarja), tema Vídeo Show |
+| `components/VideoShowLogo.tsx` | Logo no estilo Vídeo Show |
+| `components/TvStaticBackground.tsx` | Chuvisco da tela |
 | `lib/share.ts` | Geração do texto de resultado e Web Share API |
 
 ### Servidor Node (`frontend/server/`)
