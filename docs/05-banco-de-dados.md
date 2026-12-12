@@ -72,6 +72,29 @@ O script (só stdlib do Python) gera, com timestamps fixos:
 Saída atual: **7.700 atores · 303 novelas · 20.658 relações**. O `relationships.csv` tem
 20.700 linhas; 42 são relações repetidas (mesmo ator, mesma novela) e são ignoradas.
 
+### Limpeza dos nomes de artistas
+
+`20261212200806_fix_artist_names.sql`, gerada por `frontend/scripts/build-name-fixes.py`,
+corrige 112 nomes com sujeira do scraping, que continua nos CSVs de origem:
+
+| Padrão | Exemplo | Correção |
+|---|---|---|
+| Personagem grudado no nome (90) | `Thiago Lacerda – Tiradentes` | Nome antes do travessão; o resto vai para `edges.personagem` |
+| Primeira letra cortada ou trocada (7) | `osé Augusto Branco`, `lva Niño` | `José Augusto Branco`, `Iva Niño` |
+| `: ` no início (3) | `: Ellen Millet` | `Ellen Millet` |
+| Parêntese cortado (4) | `Ana Barroso (Josiane` | `Ana Barroso`, personagem `Josiane, mulher de Aírton` |
+| Espaço depois do apóstrofo (4) | `Ema D’ Ávila` | `Ema D’Ávila` |
+| Não é uma pessoa só (4) | frase da trilha sonora; `Flavia Bessone, Laura Rissin e Zé Dassilva` | Frase apagada; pessoas separadas |
+
+Quando o nome limpo já existia, os nós foram **fundidos**: as arestas passaram para o
+artista existente. Resultado: 7.607 artistas (eram 7.700) e 20.660 arestas. Casos decididos
+à mão (no dicionário `SPECIAL` do script): `Antonio Carlos (Mussunzinho)` → `Mussunzinho`;
+`Andrey e Natã Linhares` → `Andrey Linhares` e `Natan Linhares`; `Tony Ramos e a esposa,
+Lidiane` → `Tony Ramos`.
+
+Não foram alterados: apóstrofos de sobrenome (`D’Ávila`), `Jr.`, sobrenomes com "e"
+(`Corrêa e Castro`) e duplas reais (`Zezé di Camargo e Luciano`).
+
 ### Atualizando os dados
 
 Migrations aplicadas **não podem ser editadas** (o Amplify guarda o checksum de cada
