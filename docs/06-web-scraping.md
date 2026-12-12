@@ -2,7 +2,7 @@
 
 ## Visão Geral
 
-O módulo de scraping é responsável por coletar dados de elenco das novelas da Globo a partir do site **Memória Globo** (`memoriaglobo.globo.com`). Esses dados são posteriormente processados e convertidos no dataset do grafo embarcado no frontend (frontend/src/data/graph.json).
+O módulo de scraping é responsável por coletar dados de elenco das novelas da Globo a partir do site **Memória Globo** (`memoriaglobo.globo.com`). Esses dados são posteriormente processados nos CSVs de `neo4j/` e convertidos em migrations que populam o grafo no Postgres do backend Amplify (`frontend/migrations/`).
 
 ## Estrutura de Diretórios
 
@@ -149,15 +149,20 @@ neo4j/atores_nodes.csv
 neo4j/novelas_nodes.csv
 neo4j/relationships.csv
        │
-       │  build-graph.py (frontend/scripts)
+       │  build-migrations.py (frontend/scripts)
        ▼
-frontend/src/data/graph.json
-  (carregado no Cytoscape headless)
+frontend/migrations/*.sql
+       │
+       │  aws amplifygen3 deploy (aplica as migrations)
+       ▼
+Postgres do backend Amplify (nodes, edges)
+  (lido pelo navegador e carregado no Cytoscape headless)
 ```
 
 Os arquivos CSV na pasta `neo4j/` (nome histórico) usam colunas prefixadas por
-`~` (`~id`, `~label`, `~from`, `~to`) e são a **fonte** do dataset do grafo
-embarcado no frontend — não há mais importação para um banco Neo4j.
+`~` (`~id`, `~label`, `~from`, `~to`) e são a **fonte** do grafo. Não há mais banco Neo4j: o script
+`frontend/scripts/build-migrations.py` converte os CSVs em migrations SQL (ver
+[05 - Dados do Grafo](./05-banco-de-dados.md), inclusive como atualizar dados já publicados).
 
 ## Projeto Tutorial
 

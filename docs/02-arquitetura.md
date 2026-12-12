@@ -1,57 +1,46 @@
 # 02 — Arquitetura do Sistema
 
+O app inteiro é um único app do **AWS Amplify Gen 3** (`conecte-os-globais`), definido em
+`frontend/amplify.jsonc`. Ele tem três partes:
+
+- **Site estático** (React + Vite, pasta `dist/`), servido pela CDN do Amplify.
+- **Servidor Node** (Hono, `frontend/server/`), que atende `/api/*` e faz proxy de imagens do TMDB.
+- **Backend Amplify** (Postgres gerenciado + Data API), que guarda o grafo nas tabelas `nodes` e `edges`.
+
 ## Diagrama de Arquitetura
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                   FRONTEND (React + Vite)                        │
-│                   http://localhost:5173                          │
-│                                                                 │
-│  ┌───────────────┐  ┌───────────────┐  ┌─────────────────────┐  │
-│  │   App.tsx      │  │  GameBoard    │  │  ModalEndGame       │  │
-│  │  Game State    │  │  (Cytoscape)  │  │  ModalHowToPlay     │  │
-│  │                │  │  Popover      │  │  FuzzyText          │  │
-│  └───────┬───────┘  └───────┬───────┘  └─────────────────────┘  │
-│          │                  │                                    │
-│          │        ┌─────────▼─────────────────────────────┐     │
-│          │        │  lib/graph.ts                          │     │
-│          │        │  Cytoscape HEADLESS (grafo completo)   │     │
-│          │        │  getRandomAtor / listNovelasByAtor /   │     │
-│          │        │  listAtoresByNovela / aStar(caminho)   │     │
-│          │        │  ◀── src/data/graph.json (embarcado)   │     │
-│          │        └────────────────────────────────────────┘     │
-│          │ Axios HTTP (apenas imagens)                            │
-└──────────┼───────────────────────────────────────────────────────┘
-           │
-           ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                 BACKEND (FastAPI + Uvicorn) — SÓ-TMDB            │
-│                 http://localhost:8000                            │
-│                                                                 │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  main.py — FastAPI App + CORS + load_dotenv()             │   │
-│  └──────────────────────┬───────────────────────────────────┘   │
-│                         │                                       │
-│  ┌──────────────────────▼───────────────────────────────────┐   │
-│  │  api/v1/endpoints.py — Route Handlers                     │   │
-│  │                                                           │   │
-│  │  GET  /atores/{name}   → Imagem (perfil) do ator (TMDB)   │   │
-│  │  GET  /novelas/{name}  → Imagem (poster) da novela (TMDB) │   │
-│  │  GET  /health          → Health check                     │   │
-│  └──────────────────────────────┬────────────────────────────┘   │
-│                                 │                               │
-│                 ┌───────────────▼────────────────┐              │
-│                 │  api/service.py — TMDBService   │              │
-│                 └───────────────┬────────────────┘              │
-└─────────────────────────────────┼────────────────────────────────┘
-                                  │
-                                  ▼
-                      ┌──────────────────────────┐
-                      │   TMDB API               │
-                      │   api.themoviedb.org     │
-                      │   Imagens de atores      │
-                      │   Posters de novelas     │
-                      └──────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                NAVEGADOR (React + Vite + Cytoscape.js)              │
+│                                                                    │
+│  App.tsx ── GameBoard (Cytoscape visível) ── ModalEndGame          │
+│     │                 │                                            │
+│     │       ┌─────────▼──────────────────────────────┐             │
+│     │       │ lib/graph.ts                            │             │
+│     │       │ loadGraph() → Cytoscape HEADLESS        │             │
+│     │       │ getRandomAtor / listNovelasByAtor /     │             │
+│     │       │ listAtoresByNovela / aStar (caminho)    │             │
+│     │       └─────────┬──────────────────────────────┘             │
+│     │                 │ lib/backend.ts (createClient)              │
+└─────┼─────────────────┼────────────────────────────────────────────┘
+      │                 │
+      │ /api/v1/...     │ Data API (/rest), chave publicável (anon)
+      │ (mesma origem)  │
+      ▼                 ▼
+┌──────────────────────────┐   ┌──────────────────────────────────────┐
+│ SERVIDOR NODE (Hono)     │   │ BACKEND AMPLIFY GEN 3                 │
+│ <app>.amplify.app/api    │   │ <app>.backend.amplify.app             │
+│                          │   │                                      │
+│ GET /api/v1/health       │   │ Postgres: public.nodes, public.edges │
+│ GET /api/v1/atores/:name │   │ RLS: leitura pública, sem escrita    │
+│ GET /api/v1/novelas/:name│   │ Migrations: frontend/migrations/     │
+└────────────┬─────────────┘   └──────────────────────────────────────┘
+             │ Bearer TMDB_API_TOKEN (segredo do Amplify)
+             ▼
+┌──────────────────────────┐
+│ TMDB API                 │
+│ api.themoviedb.org       │
+└──────────────────────────┘
 ```
 
 ## Componentes Principais
@@ -60,97 +49,89 @@
 
 | Componente | Responsabilidade |
 |------------|-----------------|
-| `App.tsx` | Componente principal; gerencia estado do jogo e orquestra o board |
+| `App.tsx` | Estado do jogo; chama `loadGraph()` ao montar e libera "Novo jogo" quando o grafo carrega |
 | `components/GameBoard.tsx` | Board Cytoscape visível; popover de conexões; auto-conexão de arestas; dispara a verificação de caminho |
-| `lib/graph.ts` | Camada de grafo local — Cytoscape **headless** com o grafo completo; substitui as consultas que antes iam ao banco |
-| `data/graph.json` | Dataset do grafo embarcado (gerado dos CSVs) |
+| `lib/backend.ts` | Cliente do backend Amplify (`createClient(url, chavePublicável)`) |
+| `lib/graph.ts` | Lê `nodes`/`edges` pela Data API (paginado), monta o Cytoscape **headless** e expõe as consultas de grafo |
 | `components/ModalEndGame.tsx` | Modal de vitória (grau de separação + compartilhamento) |
 | `components/ModalHowToPlay.tsx` | Instruções de como jogar |
 | `components/FuzzyText.tsx` | Título animado com efeito CRT via Canvas |
 | `components/TvStaticBackground.tsx` | Fundo de estática/scanlines |
 | `lib/share.ts` | Geração do texto de resultado e Web Share API |
 
-### Backend
+### Servidor Node (`frontend/server/`)
 
 | Módulo | Responsabilidade |
 |--------|-----------------|
-| `main.py` | Inicialização do FastAPI, CORS, carga do `.env` e roteamento |
-| `endpoints.py` | Handlers das rotas da API v1 (só-TMDB) + health |
-| `service.py` | Integração com a API do TMDB para busca de imagens |
-| `models.py` | Modelos Pydantic (`Ator`, `Novela`, `HealthResponse`) |
-| `config.py` | Configurações da aplicação via variáveis de ambiente |
+| `index.ts` | Entrypoint: escuta em `HOST`/`PORT` (exigência do `adapter-nodejs`) |
+| `app.ts` | Rotas Hono em `/api/v1`, validação de entrada, cache em memória das imagens, mapeamento de erros |
+| `tmdb.ts` | Cliente do TMDB (`/search/person`, `/search/tv`), timeout e erros tipados |
 
 ### Dados
 
 | Componente | Responsabilidade |
 |------------|-----------------|
-| `graph.json` | Dataset do grafo (atores, novelas, relações) carregado no Cytoscape headless |
-| `scripts/build-graph.py` | Gera o `graph.json` a partir dos CSVs |
-| CSVs (`neo4j/`) | **Fonte** do dataset (não há mais banco em runtime) |
-| TMDB API | Fornece imagens de perfil de atores e posters de novelas |
+| `public.nodes` / `public.edges` | Grafo no Postgres do backend Amplify |
+| `frontend/migrations/*.sql` | Schema, RLS, grants e seed do grafo |
+| `frontend/scripts/build-migrations.py` | Gera as migrations a partir dos CSVs |
+| CSVs (`neo4j/`) | **Fonte** do dataset (nome histórico da pasta) |
+| TMDB API | Imagens de perfil de atores e posters de novelas |
 | Scrapy Spider | Coleta dados de elenco do site Memória Globo |
 
 ## Fluxo de Dados
 
-### Início de Jogo
+### Abertura do app
 
 ```
-Frontend (lib/graph.ts)              Backend                 TMDB
-   │                                    │                      │
-   │ getRandomAtor() x2 (local)         │                      │
-   │ (sorteio sobre o grafo headless)   │                      │
-   │                                    │                      │
-   │── GET /atores/{nome}  (imagem) ───▶│                      │
-   │                                    │── search_person() ──▶│
-   │                                    │◀── { profile_path } ─│
-   │◀── { name, img } ──────────────────│                      │
-```
-
-### Adição de Nó
-
-```
-Frontend                                 (sem rede para o grafo)
+Navegador (lib/graph.ts)                         Backend Amplify (Data API)
+   │                                                   │
+   │── HEAD /rest/nodes, /rest/edges (count=exact) ──▶ │
+   │◀── 8.003 nós, 20.658 arestas ─────────────────────│
+   │── GET /rest/nodes?order=id  (páginas de 1.000) ─▶ │   (em paralelo)
+   │── GET /rest/edges?order=id  (páginas de 1.000) ─▶ │
+   │◀── linhas ────────────────────────────────────────│
    │
-   │ listNovelasByAtor(nome)  ← Cytoscape headless (local)
-   │ listAtoresByNovela(nome) ← Cytoscape headless (local)
-   │
-   │── GET /atores|novelas/{nome} ─▶ backend (apenas imagem do novo nó)
+   │ rowsToElements() → cytoscape({ headless: true })
 ```
 
-### Verificação de Caminho
+### Início de jogo
 
 ```
-Frontend (lib/graph.ts)                  (100% local, sem rede)
+Navegador                              Servidor Node                 TMDB
+   │ getRandomAtor() x2 (local)            │                          │
+   │── GET /api/v1/atores/{nome} ────────▶ │── /search/person ──────▶ │
+   │                                       │◀── { profile_path } ─────│
+   │◀── { id, name, img } ─────────────────│                          │
+```
+
+### Adição de nó e verificação de caminho
+
+```
+Navegador (100% local para o grafo)
+   │ listNovelasByAtor(nome) / listAtoresByNovela(nome)   ← Cytoscape headless
+   │ findFilterShortestPath(iniciais, jogados)            ← aStar no subgrafo induzido
    │
-   │ findFilterShortestPath(iniciais, jogados)
-   │   → subgrafo induzido pelos nós jogados
-   │   → cy.aStar({ directed:false })
-   │   → { nodes, grau, found }
+   │── GET /api/v1/atores|novelas/{nome} ─▶ servidor (apenas a imagem do novo nó)
 ```
 
 ## Decisões de Arquitetura
 
-1. **Grafo no frontend (Cytoscape.js)**: o grafo de atores/novelas é um dataset
-   estático embarcado, carregado numa instância **headless** do Cytoscape. É um
-   motor de grafos de verdade — expõe `aStar`/`bfs`/`dijkstra` nativos —, então a
-   estrutura consultável é a própria instância `cy`. Elimina a dependência de um
-   banco em runtime e torna toda a lógica de jogo offline.
-
-2. **Pathfinding por subgrafo induzido**: a verificação do caminho mais curto
-   restrito aos nós jogados é feita montando um subgrafo com apenas esses nós e
-   rodando `aStar` não-dirigido — qualquer caminho encontrado já respeita a
-   restrição por construção.
-
-3. **FastAPI**: framework Python moderno com async, validação Pydantic e OpenAPI
-   automático.
-
-4. **Backend só-TMDB**: o único papel do backend é ser proxy das imagens do TMDB
-   (protege o `TMDB_API_TOKEN`, que não pode ir para o browser) e enriquecer a
-   UI com fotos de atores e posters de novelas.
-
-5. **Separação Frontend/Backend**: arquitetura desacoplada permite desenvolvimento
-   e deploy independentes.
-
-6. **AWS ECS (Fargate)**: backend roda em containers no ECS/Fargate; imagem no
-   ECR; API Gateway roteia o tráfego externo. O frontend é estático e pode ser
-   servido por qualquer CDN/host estático.
+1. **Grafo persistido no Postgres do Amplify, em nós e arestas**: as tabelas
+   `nodes(id, label, name)` e `edges(source_id, target_id, label, personagem)`
+   reproduzem o modelo de grafo de propriedades do Neo4j (`~id`, `~label`, `~from`,
+   `~to`). Os dados são versionados como migrations, então todo ambiente (local,
+   `preview`, `production`) nasce com o mesmo grafo.
+2. **Travessia no navegador**: o grafo inteiro tem ~8 mil nós e ~20 mil arestas.
+   Baixá-lo uma vez e montar um Cytoscape headless dá consultas instantâneas e
+   `aStar` nativo, sem uma ida ao servidor a cada jogada e sem funções SQL recursivas.
+3. **Leitura direta pela Data API, protegida por RLS**: o navegador usa a chave
+   publicável (papel `anon`). As tabelas só têm `grant select` e política de leitura;
+   escrita anônima é recusada.
+4. **Pathfinding por subgrafo induzido**: o caminho mais curto restrito aos nós
+   jogados é calculado montando um subgrafo só com esses nós e rodando `aStar`
+   não-dirigido; qualquer caminho encontrado já respeita a restrição.
+5. **Proxy TMDB no servidor Node**: o `TMDB_API_TOKEN` não pode ir para o navegador.
+   Ele fica como segredo do Amplify e só o servidor o lê. Como o servidor responde na
+   mesma origem do site (`/api`), não há configuração de CORS.
+6. **Um app Amplify só**: site, servidor e banco são publicados juntos por
+   `aws amplifygen3 deploy`, que também aplica as migrations pendentes.

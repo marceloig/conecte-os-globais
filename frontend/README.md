@@ -29,7 +29,7 @@ Gera o schema e o seed (7.700 atores · 303 novelas · 20.658 relações; 42 lin
 CSV são ignoradas). Migrations já aplicadas não podem ser editadas: se os CSVs mudarem,
 crie uma migration nova (`aws amplifygen3 local migration create --description "..."`).
 
-## Rodar localmente (precisa de Docker)
+## Rodar localmente (precisa de Docker ou Podman)
 ```bash
 npm install
 aws amplifygen3 local run        # sobe o backend local (Postgres + Data API), aplica as migrations e o vite
@@ -40,7 +40,8 @@ npm test                          # vitest (grafo + servidor)
 ## Deploy
 ```bash
 npm run build                                     # opcional: confere tsc + vite + servidor
-aws amplifygen3 var set TMDB_API_TOKEN <token> --secret   # uma vez por ambiente
-aws amplifygen3 deploy                            # preview; production só com confirmação
+printf %s "$TMDB_API_TOKEN" | aws amplifygen3 var set TMDB_API_TOKEN --secret -e preview   # uma vez por ambiente
+aws amplifygen3 deploy                            # preview
+aws amplifygen3 deploy -e production              # produção (também via GitHub Actions no push da main)
 ```
 `amplify.jsonc`: o build empacota `server-dist/index.js` sob `/api` e serve `dist/` como estático.

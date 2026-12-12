@@ -1,198 +1,192 @@
 # 08 — Deploy e Infraestrutura
 
-O backend é um serviço FastAPI **só-TMDB**, sem banco de dados. O frontend é
-estático (dataset do grafo embarcado) e pode ser servido por qualquer CDN / host
-estático.
+O app roda no **AWS Amplify Gen 3** como um único app, `conecte-os-globais`, na conta
+`349421152267`, região `us-east-2`. Um `aws amplifygen3 deploy` publica de uma vez o site,
+o servidor Node e as migrations do banco.
 
-## Docker
+## Ambientes
 
-### Dockerfile (Backend)
+| Ambiente | URL | Deploy |
+|---|---|---|
+| `preview` | https://preview-wbaj--conecte-os-globais.amplify.app | `aws amplifygen3 deploy` (padrão) |
+| `production` | https://conecte-os-globais.amplify.app | GitHub Actions no push da `main`, ou `aws amplifygen3 deploy -e production` |
 
-Build multi-stage para otimizar o tamanho da imagem:
+Cada ambiente tem o **próprio banco** (branch do backend) e os próprios segredos. Cada
+deployment também tem uma URL única (`https://<id>--conecte-os-globais.amplify.app`).
 
-```dockerfile
-# Stage 1: Builder — compila dependências em wheels
-FROM python:3.13-slim as builder
-WORKDIR /server
-COPY ./requirements.txt /server/
-RUN pip wheel --no-cache-dir --no-deps --wheel-dir /server/wheels -r requirements.txt
+## Configuração (`frontend/amplify.jsonc`)
 
-# Stage 2: Runner — imagem final leve
-FROM python:3.13-slim as runner
-WORKDIR /server
-COPY --from=builder /server/wheels /server/wheels
-COPY --from=builder /server/requirements.txt .
-RUN pip install --no-cache-dir /server/wheels/* \
-    && pip install --no-cache-dir uvicorn
-COPY . /server/
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```jsonc
+{
+  "name": "conecte-os-globais",
+  "env": { "production": {}, "preview": {} },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint server-dist/index.js --route /api --static-dir dist",
+    "output_directory": ".amplify"
+  },
+  "backend": {}
+}
 ```
 
-### Docker Compose
+- **`deploy.build`**: o `adapter-nodejs` roda o `npm run build` do projeto (`tsc` + `vite
+  build` + compilação de `server/`), empacota `server-dist/index.js` como servidor das
+  rotas `/api/*` e serve o restante a partir de `dist/`. A saída vai para `.amplify/`.
+- **`backend: {}`**: liga o backend (Postgres + Data API) com as configurações padrão.
+  Cada deploy aplica as migrations de `frontend/migrations/` que ainda não rodaram no
+  ambiente de destino.
+- O build roda no Amplify em Node.js 24. As variáveis `AMPLIFY_BACKEND_URL` e
+  `AMPLIFY_BACKEND_PUBLISHABLE_KEY` são injetadas no build e inlinadas no bundle pelo Vite.
 
-```yaml
-version: '3.8'
+O que commitar e o que não:
 
-services:
-  api:
-    build: .
-    ports:
-      - "8000:8000"
-    environment:
-      - DEBUG=True
-    volumes:
-      - .:/app              # Hot reload em desenvolvimento
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
+| Arquivo | Commitar? |
+|---|---|
+| `amplify.jsonc`, `migrations/`, `.amplifyignore` | Sim |
+| `.amplify/`, `dist/`, `server-dist/` | Não (saída de build) |
+| `.secrets/`, `amplify.local.json` | **Nunca** (senha e estado da stack local) |
 
-**Serviços:**
+`.amplifyignore` (sintaxe do `.gitignore`) define o que o `deploy` não envia:
+`node_modules/`, `dist/`, `server-dist/`, `.amplify/`, `.secrets/`, `amplify.local.json`, `.env*`.
 
-| Serviço | Imagem | Porta | Descrição |
-|---------|--------|-------|-----------|
-| `api` | Build local | 8000 | Backend FastAPI (só-TMDB) com hot reload |
+## Variáveis e segredos
 
-> Não há mais serviço de banco de dados no compose — o grafo vive no frontend.
-
-**Comandos:**
-
-```bash
-docker-compose up --build       # subir
-docker-compose up -d --build    # em background
-docker-compose down             # parar
-docker-compose logs -f api      # logs
-```
-
-## Variáveis de Ambiente
-
-### Backend (`.env`)
-
-```env
-TMDB_API_TOKEN="seu_token_tmdb_aqui"
-FRONTEND_URL="http://localhost:5173"
-CORS_ORIGINS="https://conecteosglobais.igormarcelo.dev.br"
-```
-
-| Variável | Obrigatória | Descrição |
-|----------|-------------|-----------|
-| `TMDB_API_TOKEN` | Sim | Token Bearer da API do TMDB |
-| `FRONTEND_URL` | Não | Origem do frontend para CORS (padrão: `http://localhost:5173`) |
-| `CORS_ORIGINS` | Não | Origens adicionais para CORS, separadas por vírgula |
-
-### Frontend (`.env`)
-
-```env
-VITE_API_ENDPOINT=http://localhost:8000
-```
-
-| Variável | Obrigatória | Descrição |
-|----------|-------------|-----------|
-| `VITE_API_ENDPOINT` | Sim | URL base da API backend (imagens) |
-
-> Variáveis prefixadas com `VITE_` são expostas ao código do frontend pelo Vite.
-
-## Build do Frontend
-
-O dataset do grafo é embarcado no bundle; gere-o antes do build se os CSVs mudaram:
+| Nome | Tipo | Como definir |
+|---|---|---|
+| `TMDB_API_TOKEN` | Segredo, lido pelo servidor Node em runtime | `aws amplifygen3 var set TMDB_API_TOKEN --secret -e <env>` (lê o valor do stdin) |
+| `AMPLIFY_BACKEND_URL`, `AMPLIFY_BACKEND_PUBLISHABLE_KEY` | Injetadas pelo Amplify | Nada a fazer |
 
 ```bash
 cd frontend
-npm ci
-npm run build:graph        # src/data/graph.json
-npm run build              # dist/ (estático)
+printf %s "$TMDB_API_TOKEN" | aws amplifygen3 var set TMDB_API_TOKEN --secret -e production
+aws amplifygen3 var list -e production
 ```
 
-Publique o conteúdo de `dist/` em qualquer host estático (S3 + CloudFront,
-Vercel, Netlify, etc.).
+Uma variável nova só vale a partir do próximo deploy. Segredos nunca vão para o
+`amplify.jsonc`, para o GitHub ou para variáveis `VITE_*`.
 
-## Infraestrutura AWS
+## Deploy manual
 
-### Backend em ECS (Fargate)
+Pré-requisitos: AWS CLI v2 recente (com `aws amplifygen3`), credenciais da conta
+(`AWS_PROFILE=camarim` nesta máquina) e Node.js 22.12+.
 
-O backend FastAPI roda em **AWS ECS com Fargate**, containerizado via Docker.
-
-#### Fluxo de Deploy
-
-1. Build da imagem Docker a partir de `backend/Dockerfile`
-2. Push da imagem para **Amazon ECR**
-3. ECS Task Definition referencia a imagem do ECR
-4. ECS Service mantém o container rodando no Fargate
-5. API Gateway roteia requisições externas para o ECS Service
-
-#### Variáveis de Ambiente no ECS
-
-Configuradas na **Task Definition**:
-
-| Variável | Valor em Produção |
-|----------|-------------------|
-| `TMDB_API_TOKEN` | Token da API TMDB |
-| `FRONTEND_URL` | `https://conecteosglobais.igormarcelo.dev.br` |
-| `CORS_ORIGINS` | `https://conecteosglobais.igormarcelo.dev.br` |
-
-> Para segredos sensíveis (como o `TMDB_API_TOKEN`), use **AWS Secrets Manager**
-> ou **SSM Parameter Store** referenciados na Task Definition.
-
-#### CORS em Produção
-
-`CORS_ORIGINS` aceita múltiplas origens separadas por vírgula, combinadas com
-`FRONTEND_URL`:
-
-```env
-CORS_ORIGINS=https://conecteosglobais.igormarcelo.dev.br,https://outro-dominio.com
+```bash
+cd frontend
+aws amplifygen3 app list                 # confere as credenciais
+npm run build                            # opcional: mesmo build que o Amplify roda
+aws amplifygen3 deploy                   # preview
+aws amplifygen3 deploy -e production     # produção (confira o preview antes)
 ```
 
-## Portas Utilizadas
+A saída mostra as migrations aplicadas, o build, a URL (`Visit:`) e um teste de
+`/health` do backend. Para acompanhar:
 
-| Porta | Serviço | Protocolo |
-|-------|---------|-----------|
-| `5173` | Frontend (Vite dev server) | HTTP |
-| `8000` | Backend (FastAPI/Uvicorn) | HTTP |
-
-## Diagrama de Deploy
-
-### Desenvolvimento Local
-
-```
-┌─────────────────────────────────────────────┐
-│              Máquina Local                   │
-│                                             │
-│  ┌──────────┐  ┌──────────┐                 │
-│  │ Frontend │  │ Backend  │                 │
-│  │ :5173    │─▶│ :8000    │──┐              │
-│  │ (Vite +  │  │ (FastAPI │  │              │
-│  │ graph.js)│  │  TMDB)   │  │              │
-│  └──────────┘  └──────────┘  │              │
-│                              ▼              │
-│                      ┌──────────────┐       │
-│                      │  TMDB API    │       │
-│                      │  (externo)   │       │
-│                      └──────────────┘       │
-└─────────────────────────────────────────────┘
+```bash
+aws amplifygen3 deployment list -e production
+aws amplifygen3 migration list -e production
+aws amplifygen3 logs get -e production --since 1h
 ```
 
-### Produção (AWS)
+**Rollback**: `aws amplifygen3 rollback -e production` volta para a deployment anterior
+sem rebuild. Ele **não** desfaz migrations; para isso, escreva uma migration nova.
+
+> Se o `deploy` parar em `Uploading files` com `The upload did not complete`, a conexão
+> com o S3 ficou lenta durante o envio. Confira com `deployment list` se nada foi criado
+> e rode o `deploy` de novo.
+
+## CI/CD (GitHub Actions)
+
+Workflow: `.github/workflows/main.yml`.
+
+| Evento | Jobs |
+|---|---|
+| Pull request para a `main` | `test`: `npm ci`, `npm test`, `npm run build` em `frontend/` |
+| Push na `main` | `test` e, se passar, `deploy`: `aws amplifygen3 deploy -e production --app conecte-os-globais` |
+
+O job `deploy` usa o GitHub environment `production`, instala a AWS CLI v2 mais recente
+(a do runner pode não ter `amplifygen3`) e entra na AWS por **OIDC**, sem chaves de acesso
+guardadas no GitHub. O build roda no Amplify, que injeta as variáveis e os segredos do
+ambiente.
+
+### Configuração única
+
+1. **Provedor OIDC do GitHub no IAM** da conta `349421152267`:
+   URL `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+2. **Role IAM** para o workflow, com trust policy restrita a este repositório e ao
+   environment `production`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": { "Federated": "arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com" },
+       "Action": "sts:AssumeRoleWithWebIdentity",
+       "Condition": { "StringEquals": {
+         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+         "token.actions.githubusercontent.com:sub": "repo:marceloig/conecte-os-globais:environment:production"
+       } }
+     }]
+   }
+   ```
+
+   Permissões: as ações `amplifygen3:*` que o `deploy` chama, com `Resource` limitado ao
+   app e ao ambiente `production`
+   (`arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production`
+   e `.../environment/production/*`). Ponto de partida, conforme o
+   [guia de IAM do backend](https://docs.aws.amazon.com/amplify/latest/userguide/security_iam_backend.html):
+   `amplifygen3:CreateDeployment` e `amplifygen3:GetDeployment`, mais as que o `deploy`
+   usa antes disso (`GetApp`, `CreateSourceUpload`). Rode o workflow uma vez e acrescente
+   o que o erro de `AccessDenied` apontar.
+3. **No GitHub** (Settings → Secrets and variables → Actions → *Variables*):
+   `AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/<nome-da-role>`.
+4. **Environment `production`** no GitHub (Settings → Environments). Opcional: exigir
+   aprovação manual antes do deploy.
+
+Alternativa sem workflow: conectar o repositório ao app
+(`aws amplifygen3 app edit --git https://github.com/marceloig/conecte-os-globais --git-branch main`),
+e o Amplify publica cada push sozinho. Essa opção perde o gate de testes do workflow.
+
+## Desenvolvimento local
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                         AWS Cloud                             │
-│                                                              │
-│  ┌─────────────────┐    ┌──────────────────────────────────┐ │
-│  │  API Gateway     │    │  ECS Fargate                     │ │
-│  │  (HTTPS)         │───▶│  Backend FastAPI :8000 (só-TMDB)  │ │
-│  │                  │    │  (Docker container from ECR)      │ │
-│  └─────────────────┘    └──────────────────┬───────────────┘ │
-│                                            │                 │
-│                                   ┌────────▼────────┐        │
-│                                   │  TMDB API       │        │
-│                                   │  (externo)      │        │
-│                                   └─────────────────┘        │
-└──────────────────────────────────────────────────────────────┘
-                         ▲
-                         │ HTTPS
-          ┌──────────────┴──────────────┐
-          │  Frontend (estático / CDN)  │
-          │  graph.json embarcado        │
-          │  conecteosglobais.          │
-          │  igormarcelo.dev.br         │
-          └─────────────────────────────┘
+┌───────────────────────────── Máquina local ─────────────────────────────┐
+│                                                                         │
+│  Vite :5173 ──/api──▶ Servidor Node :8000 ──▶ TMDB (externo)            │
+│     │                                                                   │
+│     └──Data API──▶ Stack local do Amplify (container): :3001 API,       │
+│                    :5433 Postgres, :54323 GUI, :8025 Mailpit            │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
+
+`aws amplifygen3 local run` sobe a stack local e o Vite. Ele usa Docker por padrão; com
+Podman, aponte `DOCKER_HOST` para o socket da máquina Podman (ver
+[09 - Guia de Desenvolvimento](./09-guia-desenvolvimento.md)).
+
+## Produção
+
+```
+                 https://conecte-os-globais.amplify.app
+                                │
+            ┌───────────────────┴───────────────────────┐
+            │  CDN do Amplify (HTTPS, firewall gerenciado) │
+            └──────┬──────────────────────────┬─────────┘
+                   │ /*                       │ /api/*
+                   ▼                          ▼
+            dist/ (estático)          Servidor Node (Hono) ──▶ TMDB
+                   │
+                   │ Data API (chave publicável, RLS somente leitura)
+                   ▼
+   https://conecte-os-globais.backend.amplify.app → Postgres (nodes, edges)
+```
+
+## Portas (local)
+
+| Porta | Serviço |
+|-------|---------|
+| `5173` | Vite dev server |
+| `8000` | Servidor Node (`npm run dev:server`) |
+| `3001` | Data API / auth da stack local |
+| `5433` | Postgres local |
+| `54323` | GUI do banco local |
+| `8025` | Mailpit (e-mails de auth locais) |

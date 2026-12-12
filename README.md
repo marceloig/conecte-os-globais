@@ -17,13 +17,15 @@ Navegador (React + Vite + Cytoscape.js)
    │  Data API (chave publicável, RLS somente leitura) ──► Backend Amplify: Postgres (nodes, edges)
    │  /api/v1/atores|novelas/{name} (imagens)          ──► Servidor Node (Hono) ──► TMDB
 ```
-Detalhes em [`frontend/README.md`](./frontend/README.md). A pasta `backend/` (FastAPI) é a
-versão anterior do proxy TMDB e foi substituída por `frontend/server/`.
+- **Produção:** https://conecte-os-globais.amplify.app
+- **Preview:** https://preview-wbaj--conecte-os-globais.amplify.app
+
+Documentação técnica completa em [`docs/`](./docs/README.md).
 ## 🚀 Tecnologias Utilizadas
 
 ### Frontend
 - **React 19** + **TypeScript** + **Vite**
-- **Cytoscape.js** — renderização do grafo **e** motor de pathfinding (`aStar`/`bfs`) no próprio navegador
+- **Cytoscape.js** — renderização do grafo **e** motor de pathfinding (`aStar`) no próprio navegador
 - **Radix UI** + **Tailwind CSS** — interface
 - **Axios** — HTTP, apenas para buscar imagens no proxy TMDB
 - **@aws-amplifygen3/backend-client-js** — leitura do grafo na Data API
@@ -35,42 +37,27 @@ versão anterior do proxy TMDB e foi substituída por `frontend/server/`.
 
 ```
 conecte-os-globais/
-├── frontend/
+├── frontend/                      # app Amplify Gen 3
+│   ├── amplify.jsonc              # build, deploy e backend do Amplify
+│   ├── migrations/                # schema + seed do grafo (Postgres)
 │   ├── scripts/
-│   │   └── build-migrations.py  # CSVs -> migrations/*.sql
+│   │   └── build-migrations.py    # CSVs -> migrations/*.sql
+│   ├── server/                    # API Node (Hono): proxy de imagens TMDB em /api
+│   │   ├── app.ts
+│   │   ├── tmdb.ts
+│   │   └── index.ts
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── GameBoard.tsx      # Board Cytoscape + popover de conexões
-│   │   │   ├── ModalEndGame.tsx   # Modal de vitória
-│   │   │   ├── ModalHowToPlay.tsx # Instruções
-│   │   │   ├── FuzzyText.tsx      # Título com efeito CRT
-│   │   │   └── TvStaticBackground.tsx
-│   │   ├── config/
-│   │   │   └── env.ts            # Configurações de ambiente
-│   │   ├── data/
-│   │   │   └── (removido: o grafo vem do backend Amplify)
+│   │   ├── components/            # GameBoard, modais, efeitos
+│   │   ├── config/env.ts
 │   │   ├── lib/
-│   │   │   ├── graph.ts          # Camada de grafo (Cytoscape headless)
-│   │   │   └── share.ts          # Compartilhamento do resultado
-│   │   ├── App.tsx               # Componente principal
-│   │   └── main.tsx              # Ponto de entrada
+│   │   │   ├── backend.ts         # cliente do backend Amplify
+│   │   │   ├── graph.ts           # carga do grafo + Cytoscape headless
+│   │   │   └── share.ts
+│   │   ├── App.tsx
+│   │   └── main.tsx
 │   ├── package.json
 │   └── vite.config.ts
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── service.py        # Integração TMDB
-│   │   │   └── v1/
-│   │   │       ├── endpoints.py  # Rotas (só-TMDB) + health
-│   │   │       └── api.py        # Configuração das rotas
-│   │   ├── core/
-│   │   │   └── config.py         # Configurações do backend
-│   │   ├── models.py             # Modelos Pydantic
-│   │   └── main.py               # Aplicação FastAPI
-│   ├── tests/                    # Testes automatizados
-│   ├── requirements.txt
-│   └── docker-compose.yml
-└── neo4j/                        # CSVs: FONTE do dataset do grafo
+└── neo4j/                         # CSVs: FONTE do dataset do grafo
     ├── atores_nodes.csv
     ├── novelas_nodes.csv
     └── relationships.csv
@@ -79,20 +66,31 @@ conecte-os-globais/
 ## 🛠️ Como Executar
 
 ### Pré-requisitos
-
-- **Node.js 20+** e npm/yarn
-- **Python 3.11+** e pip
+- **Node.js 22.12+** e npm
+- **AWS CLI v2** recente (com `aws amplifygen3`)
+- **Docker** ou **Podman** (stack local do backend)
 - **TMDB_API_TOKEN** (para as imagens)
-
+- Python 3.10+ só para regenerar as migrations a partir dos CSVs
 ### Desenvolvimento Local
-Veja [`frontend/README.md`](./frontend/README.md): `aws amplifygen3 local run` (Docker) sobe o
-backend local e o frontend; `npm run dev:server` sobe o proxy TMDB.
-### Deploy
 ```bash
 cd frontend
-aws amplifygen3 var set TMDB_API_TOKEN <token> --secret
-aws amplifygen3 deploy            # ambiente preview
+npm install
+aws amplifygen3 local run                  # backend local (Postgres + Data API) + Vite em :5173
+TMDB_API_TOKEN=... npm run dev:server      # outro terminal: proxy TMDB em :8000
+npm test
 ```
+Com Podman, antes: `export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')`.
+Detalhes em [docs/09-guia-desenvolvimento.md](./docs/09-guia-desenvolvimento.md).
+### Deploy
+Push na `main` roda os testes e publica em produção pelo GitHub Actions
+(`.github/workflows/main.yml`). Manualmente:
+```bash
+cd frontend
+printf %s "$TMDB_API_TOKEN" | aws amplifygen3 var set TMDB_API_TOKEN --secret -e preview   # uma vez por ambiente
+aws amplifygen3 deploy                     # preview
+aws amplifygen3 deploy -e production       # produção
+```
+Detalhes em [docs/08-deploy-infraestrutura.md](./docs/08-deploy-infraestrutura.md).
 ## 🎮 Como Jogar
 
 1. **Iniciar Jogo**: Clique em "Novo jogo" para sortear dois atores aleatórios.
@@ -103,7 +101,8 @@ aws amplifygen3 deploy            # ambiente preview
 
 ## 📡 API Endpoints
 
-Backend **só-TMDB** (imagens):
+Servidor Node em `/api` (imagens do TMDB); o grafo é lido direto da Data API do backend Amplify
+([referência](./docs/07-api-reference.md)):
 
 - `GET /api/v1/atores/{name}` — imagem (perfil) de um ator
 - `GET /api/v1/novelas/{name}` — imagem (poster) de uma novela
@@ -123,7 +122,7 @@ npm run build:migrations   # python3 scripts/build-migrations.py
 ## 🔧 Configuração
 
 ### Variáveis de Ambiente
-- `TMDB_API_TOKEN` — segredo do servidor (`aws amplifygen3 var set TMDB_API_TOKEN <token> --secret`; em dev, variável do shell)
+- `TMDB_API_TOKEN` — segredo do servidor (`aws amplifygen3 var set TMDB_API_TOKEN --secret -e <env>`, valor pelo stdin; em dev, variável do shell)
 - `AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY` — injetadas pelo Amplify no build
 - `VITE_API_ENDPOINT` — opcional; vazio = mesma origem (`/api`)
 ## 📝 Licença
