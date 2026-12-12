@@ -1,18 +1,15 @@
 /**
- * graph.ts — camada de dados do grafo no FRONTEND, substituindo o Neo4jRepository.
+ * graph.ts — camada de dados do grafo no FRONTEND.
  *
- * Antes: o backend consultava o Neo4j remoto (atores/novelas/relações + shortestPath).
- * Agora: o grafo completo vive num Cytoscape HEADLESS em memória, montado a partir
- * do dataset estático `src/data/graph.json` (gerado dos CSVs por scripts/build-graph.py).
+ * O grafo (atores, novelas e relações ACTED_IN) é persistido no banco do backend
+ * Amplify Gen 3 (Postgres, tabelas `nodes` e `edges`, migrado dos CSVs do Neo4j) e lido
+ * pela Data API. `loadGraph()` baixa o grafo UMA vez, monta um Cytoscape HEADLESS em
+ * memória e, a partir daí, as consultas são síncronas e locais.
  *
- * Por que Cytoscape headless como "banco":
- *  - É um motor de grafos de verdade: expõe aStar/bfs/dijkstra nativos — exatamente
- *    o que a query `shortestPath` do Cypher fazia.
- *  - A estrutura consultável É a própria instância cy, satisfazendo o requisito de
- *    "persistir usando o próprio Cytoscape / solução consultável pelo Cytoscape".
- *  - localStorage (~5 MB, API síncrona) não comporta 20k+ arestas como JSON, e um
- *    IndexedDB puro não traria travessia pronta. Então: dataset como asset estático,
- *    carregado 1x, com cache opcional em IndexedDB (ver cacheGraphElements abaixo).
+ * Por que Cytoscape headless como índice de travessia:
+ *  - expõe aStar/bfs/dijkstra nativos — o que a query `shortestPath` do Cypher fazia.
+ *  - o tamanho do grafo (~8 mil nós, ~20 mil arestas) cabe com folga na memória do navegador,
+ *    e evita uma ida ao backend a cada jogada.
  *
  * Esta camada expõe os 4 métodos do repositório antigo, com a MESMA semântica:
  *   - getRandomAtor()                         ~ get_random_atores (ORDER BY rand() LIMIT 1)
@@ -21,7 +18,7 @@
  *   - findFilterShortestPath(initial, played) ~ find_filter_shortest_path (shortestPath + WHERE ALL)
  */
 import cytoscape, { type Core, type ElementsDefinition } from "cytoscape";
-import rawGraph from "@/data/graph.json";
+import { getBackend } from "@/lib/backend";
 
 export type NodeType = "ator" | "novela";
 
@@ -45,19 +42,109 @@ export interface ShortestPathResult {
   found: boolean;
 }
 
-const elements = rawGraph as unknown as ElementsDefinition;
+/** Linha da tabela `nodes` (Data API). */
+export interface NodeRow {
+  id: string;
+  label: "Ator" | "Novela";
+  name: string;
+}
+
+/** Linha da tabela `edges` (Data API). */
+export interface EdgeRow {
+  id: string;
+  source_id: string;
+  target_id: string;
+  personagem: string | null;
+}
+
+/**
+ * Converte as linhas do banco em `elements` do Cytoscape. O jogo identifica nós pelo
+ * NOME legível, então `data.id` = `name` (ids do banco só servem para resolver as arestas).
+ */
+export function rowsToElements(nodes: NodeRow[], edges: EdgeRow[]): ElementsDefinition {
+  const idToName = new Map<string, string>();
+  const nodeEls = nodes.map((n) => {
+    idToName.set(n.id, n.name);
+    return {
+      data: { id: n.name, label: n.name, type: (n.label === "Ator" ? "ator" : "novela") as NodeType },
+    };
+  });
+  const edgeEls: ElementsDefinition["edges"] = [];
+  for (const e of edges) {
+    const source = idToName.get(e.source_id);
+    const target = idToName.get(e.target_id);
+    if (!source || !target) continue;
+    edgeEls.push({
+      data: { id: `${source}__${target}`, source, target, personagem: e.personagem ?? "" },
+    });
+  }
+  return { nodes: nodeEls, edges: edgeEls };
+}
 
 /**
  * Instância headless única (singleton) com o grafo COMPLETO.
  * `headless: true` evita qualquer render — é só o índice de grafo em memória.
  */
 let fullGraph: Core | null = null;
+let loading: Promise<void> | null = null;
+
+/** Instala o grafo em memória a partir de `elements` (usado por loadGraph e pelos testes). */
+export function setGraphElements(elements: ElementsDefinition): void {
+  fullGraph?.destroy();
+  fullGraph = cytoscape({ headless: true, elements });
+}
+
+export function isGraphLoaded(): boolean {
+  return fullGraph !== null;
+}
 
 export function getFullGraph(): Core {
   if (!fullGraph) {
-    fullGraph = cytoscape({ headless: true, elements });
+    throw new Error("Grafo ainda não carregado: chame loadGraph() antes.");
   }
   return fullGraph;
+}
+
+/** A Data API devolve no máximo 1000 linhas por leitura: paginamos com range(). */
+const PAGE_SIZE = 1000;
+
+async function fetchAll<T>(table: "nodes" | "edges", columns: string): Promise<T[]> {
+  const backend = getBackend();
+  const { count, error: countError } = await backend
+    .from(table)
+    .select("id", { count: "exact", head: true });
+  if (countError) throw new Error(`Falha ao contar ${table}: ${countError.message}`);
+
+  const pages = Math.ceil((count ?? 0) / PAGE_SIZE);
+  const results = await Promise.all(
+    Array.from({ length: pages }, async (_, i) => {
+      const { data, error } = await backend
+        .from(table)
+        .select(columns)
+        .order("id")
+        .range(i * PAGE_SIZE, (i + 1) * PAGE_SIZE - 1);
+      if (error) throw new Error(`Falha ao ler ${table}: ${error.message}`);
+      return (data ?? []) as T[];
+    }),
+  );
+  return results.flat();
+}
+
+/** Baixa o grafo do backend (1x) e monta o índice em memória. Chamadas repetidas reutilizam a primeira. */
+export function loadGraph(): Promise<void> {
+  if (fullGraph) return Promise.resolve();
+  if (!loading) {
+    loading = (async () => {
+      const [nodes, edges] = await Promise.all([
+        fetchAll<NodeRow>("nodes", "id,label,name"),
+        fetchAll<EdgeRow>("edges", "id,source_id,target_id,personagem"),
+      ]);
+      setGraphElements(rowsToElements(nodes, edges));
+    })().finally(() => {
+      loading = null;
+    });
+  }
+  return loading;
 }
 
 /** Sorteia um ator aleatório (equivalente a ORDER BY rand() LIMIT 1). */
@@ -141,29 +228,4 @@ export function findFilterShortestPath(
   const grau = pathNodes.length - 1;
 
   return { nodes: pathNodes, grau, found: true };
-}
-
-/* ------------------------------------------------------------------ *
- * Cache opcional em IndexedDB — evita re-baixar o graph.json a cada
- * visita. O dataset vem embarcado no bundle de qualquer forma; isto é
- * um "nice to have" para carregamentos subsequentes se o dataset for
- * servido como asset externo no futuro. Mantido pequeno e sem libs.
- * ------------------------------------------------------------------ */
-const DB_NAME = "conecte-os-globais";
-const STORE = "graph";
-const KEY = "elements-v1";
-
-export function cacheGraphElements(): void {
-  if (typeof indexedDB === "undefined") return;
-  try {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => {
-      const db = req.result;
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(elements, KEY);
-    };
-  } catch {
-    /* cache é best-effort; falha silenciosa não afeta o jogo */
-  }
 }

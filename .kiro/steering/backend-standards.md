@@ -1,86 +1,62 @@
 ---
 inclusion: fileMatch
-fileMatchPattern: "backend/**"
-description: "Backend conventions, Neo4j patterns, error handling, and deployment standards"
+fileMatchPattern: "frontend/{server,migrations}/**"
+description: "Server (Hono) and Amplify backend (Postgres migrations) conventions"
 ---
 
 # Backend Development Standards
 
 ## Stack
 
-- Python 3.11+, FastAPI 0.116.1, Pydantic 2.11, Neo4j driver 5.28, HTTPX 0.28
-- Server: Uvicorn (ASGI)
-- Config: pydantic-settings with `.env` files
+- **Amplify Gen 3 backend**: managed Postgres + PostgREST-compatible Data API
+- **Server**: Node.js + Hono (`@hono/node-server`), TypeScript compiled by `tsconfig.server.json` to `server-dist/`
+- Deployed by `@aws-amplifygen3/adapter-nodejs` (`--route /api --static-dir dist`, see `frontend/amplify.jsonc`)
 
-## Project Structure
-
-Follow the existing layout strictly:
+## Server (`frontend/server/`)
 
 ```
-backend/app/
-├── main.py              # FastAPI app init, CORS, router mount
-├── models.py            # All Pydantic models
-├── api/
-│   ├── service.py       # External API integrations (TMDB)
-│   └── v1/
-│       ├── api.py       # Router aggregation
-│       └── endpoints.py # Route handlers
-├── core/
-│   └── config.py        # Settings via pydantic-settings
-└── db/
-    └── neo4j.py         # Neo4jRepository class
+server/
+├── index.ts   # entrypoint: listens on process.env.HOST / PORT when loaded
+├── app.ts     # createApp(): Hono routes under /api/v1
+└── tmdb.ts    # TMDB client
 ```
 
-## Conventions
+- All routes go under `/api/v1` (`new Hono().basePath("/api/v1")`).
+- Keep `createApp()` free of side effects and dependencies injectable (`createApp({ tmdb })`), so tests call `app.request(...)` without a network.
+- External HTTP calls use `fetch` with a timeout (`AbortSignal.timeout`), injectable via options.
+- Map external failures to typed errors (`TMDBError`) and HTTP status codes: 400 invalid input, 401, 404, 502 upstream error, 504 timeout, 500 unexpected.
+- Validate path/query input at the route (length, emptiness) before calling upstream.
+- Imports between server files use the `.js` extension (NodeNext ESM).
+- Secrets come from `process.env` at runtime and are set with `aws amplifygen3 var set NAME --secret -e <env>`. Never hardcode them or expose them through `VITE_*` / Vite `define`.
+- Same-origin with the site: no CORS configuration.
 
-- All API routes go under `/api/v1` prefix
-- Define Pydantic models in `models.py`, not inline in endpoints
-- Database queries go in `Neo4jRepository` class in `db/neo4j.py`
-- Use parameterized Cypher queries (never string interpolation)
-- External API calls go in service classes under `api/service.py`
-- Use `async def` for endpoint handlers
-- Use `httpx.AsyncClient` for external HTTP calls (not `requests`)
-- CORS origins come from `FRONTEND_URL` and `CORS_ORIGINS` env vars
-- `CORS_ORIGINS` supports comma-separated multiple origins
-- Never hardcode secrets — use environment variables via `dotenv`
+## Database (`frontend/migrations/`)
 
-## Neo4j Query Patterns
-
-- Node labels: `Atores` (actors), `Novelas` (telenovelas)
-- Relationship: `[:atua_em]` (acts in), direction: `(Ator)-[:atua_em]->(Novela)`
-- Always use `$parameter` syntax for query parameters
-- Use `shortestPath()` for path-finding queries
-
-## Error Handling
-
-- TMDB errors: map to appropriate HTTP status codes (401, 404, 504, 500)
-- Neo4j connection: verified on repository init
-- Use FastAPI's `HTTPException` for error responses
+- Schema changes are **new** files created with `aws amplifygen3 local migration create --description "..."`. Never edit an applied migration (`checksum_mismatch`), and do not re-run `scripts/build-migrations.py` over existing files.
+- Tables live in `public`. Never create objects in `amplify` or `auth`.
+- Every new table in the same migration: `grant` for the roles that need it, `enable row level security`, and policies. Graph tables are public read-only: `select` policy for `anon, authenticated`, no write grants.
+- Never fix access by disabling RLS or with `SECURITY DEFINER` in `public`.
+- `deploy` applies destructive SQL (`drop`, `truncate`, `delete`) without asking: call it out before deploying.
+- Graph model: `nodes(id, label 'Ator'|'Novela', name)`, `edges(id, source_id, target_id, label 'ACTED_IN', personagem)`; treat edges as undirected when traversing.
+- The Data API returns at most 1,000 rows per read: paginate with `order` + `range`.
 
 ## Testing
 
-- Use `pytest` with FastAPI's `TestClient`
-- Test files in `backend/tests/`
-- Run: `pytest` from `backend/` directory
+- Vitest, from `frontend/`: `npm run test`.
+- Server tests: `server/*.test.ts`, `// @vitest-environment node`, mocked `fetch`.
+- Migrations: apply locally (`aws amplifygen3 local migration apply`) and check access as `anon` through the Data API with key `hpk_v1.local`.
 
 ## Build & Run
 
 ```bash
-# Dev
-uvicorn app.main:app --reload --port 8000
-
-# Docker
-docker-compose up --build
-
-# Tests
-pytest -v
+cd frontend
+aws amplifygen3 local run                  # local backend + Vite (Docker, or Podman via DOCKER_HOST)
+TMDB_API_TOKEN=... npm run dev:server      # server on :8000, proxied by Vite at /api
+npm run build                              # tsc + vite + server
 ```
 
-## Production Deployment (AWS ECS)
+## Deployment
 
-- Backend runs on **AWS ECS (Fargate)** behind an API Gateway
-- Docker image is built from `backend/Dockerfile` and pushed to ECR
-- Environment variables (`NEO4J_URI`, `TMDB_API_TOKEN`, `FRONTEND_URL`, `CORS_ORIGINS`, etc.) are set in the ECS task definition
-- Neo4j runs on a separate EC2 instance, accessed via private networking
-- `CORS_ORIGINS` must include the production frontend URL (e.g., `https://conecteosglobais.igormarcelo.dev.br`)
-- Health check endpoint: `GET /api/v1/health`
+- `aws amplifygen3 deploy` → `preview`; `-e production` only after preview is checked.
+- Push to `main` deploys `production` via `.github/workflows/main.yml` (OIDC role in `vars.AWS_DEPLOY_ROLE_ARN`).
+- Health check: `GET /api/v1/health`.

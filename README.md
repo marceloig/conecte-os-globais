@@ -6,92 +6,58 @@ Um jogo interativo que desafia os jogadores a conectar dois atores através de s
 
 O "Conecte os Globais" é inspirado no conceito dos "Seis Graus de Separação", onde os jogadores devem encontrar conexões entre atores através das novelas que participaram. O jogo utiliza uma interface visual com grafos interativos, permitindo que o usuário construa o caminho entre dois atores selecionados aleatoriamente.
 
-## 🏗️ Arquitetura
-
-O grafo de atores, novelas e relações vive **inteiramente no frontend**:
-renderizado e consultado pelo **Cytoscape.js**. O backend existe apenas como um
-proxy de imagens do **TMDB** — não há banco de dados em runtime.
-
+## 🏗 Arquitetura
+Hospedado no **AWS Amplify Gen 3**. O grafo de atores, novelas e relações fica no
+**Postgres do backend Amplify** (tabelas `nodes` e `edges`, migradas dos CSVs do Neo4j) e é
+lido pela Data API. O navegador baixa o grafo uma vez, monta um **Cytoscape.js** headless e
+faz consultas e pathfinding localmente. Um servidor Node (Hono) em `/api` faz proxy das
+imagens do **TMDB**, mantendo o token em segredo.
 ```
-┌───────────────────────────────────────────────┐
-│  Frontend (React + Vite + Cytoscape.js)        │
-│                                                │
-│  • Board visível: cytoscape() renderiza nós    │
-│    (atores/novelas) e arestas                  │
-│  • "Banco" de grafo: cytoscape() HEADLESS em    │
-│    memória, carregado de graph.json            │
-│  • Pathfinding: cy.aStar()/bfs() no navegador  │
-│                                                │
-│         │ Axios (apenas imagens)               │
-└─────────┼──────────────────────────────────────┘
-          ▼
-┌───────────────────────────────────────────────┐
-│  Backend (FastAPI) — SÓ-TMDB                   │
-│  GET /atores/{name}   → imagem de perfil        │
-│  GET /novelas/{name}  → poster da novela        │
-│  GET /health                                   │
-│         │                                       │
-│         ▼  TMDB API (api.themoviedb.org)        │
-└───────────────────────────────────────────────┘
+Navegador (React + Vite + Cytoscape.js)
+   │  Data API (chave publicável, RLS somente leitura) ──► Backend Amplify: Postgres (nodes, edges)
+   │  /api/v1/atores|novelas/{name} (imagens)          ──► Servidor Node (Hono) ──► TMDB
 ```
+- **Produção:** https://conecte-os-globais.amplify.app
+- **Preview:** https://preview-wbaj--conecte-os-globais.amplify.app
 
-Detalhes em [`docs/02-arquitetura.md`](./docs/02-arquitetura.md) e
-[`frontend/README.md`](./frontend/README.md).
-
+Documentação técnica completa em [`docs/`](./docs/README.md).
 ## 🚀 Tecnologias Utilizadas
 
 ### Frontend
 - **React 19** + **TypeScript** + **Vite**
-- **Cytoscape.js** — renderização do grafo **e** motor de pathfinding (`aStar`/`bfs`) no próprio navegador
+- **Cytoscape.js** — renderização do grafo **e** motor de pathfinding (`aStar`) no próprio navegador
 - **Radix UI** + **Tailwind CSS** — interface
-- **Axios** — HTTP, apenas para buscar imagens no backend (TMDB)
-- Dataset do grafo embarcado como `graph.json` (gerado dos CSVs)
+- **Axios** — HTTP, apenas para buscar imagens no proxy TMDB
+- **@aws-amplifygen3/backend-client-js** — leitura do grafo na Data API
 
-### Backend
-- **FastAPI** + **Uvicorn** — framework web / ASGI
-- **Python 3.11+** + **Pydantic** — validação
-- **HTTPX** — cliente HTTP para a API do TMDB
-
+### Backend (AWS Amplify Gen 3)
+- **Postgres + Data API** do Amplify Gen 3 — grafo em `nodes`/`edges` (`frontend/migrations/`)
+- **Node.js + Hono** (`frontend/server/`) — proxy de imagens do TMDB
 ## 📁 Estrutura do Projeto
 
 ```
 conecte-os-globais/
-├── frontend/
+├── frontend/                      # app Amplify Gen 3
+│   ├── amplify.jsonc              # build, deploy e backend do Amplify
+│   ├── migrations/                # schema + seed do grafo (Postgres)
 │   ├── scripts/
-│   │   └── build-graph.py        # CSVs -> src/data/graph.json
+│   │   └── build-migrations.py    # CSVs -> migrations/*.sql
+│   ├── server/                    # API Node (Hono): proxy de imagens TMDB em /api
+│   │   ├── app.ts
+│   │   ├── tmdb.ts
+│   │   └── index.ts
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── GameBoard.tsx      # Board Cytoscape + popover de conexões
-│   │   │   ├── ModalEndGame.tsx   # Modal de vitória
-│   │   │   ├── ModalHowToPlay.tsx # Instruções
-│   │   │   ├── FuzzyText.tsx      # Título com efeito CRT
-│   │   │   └── TvStaticBackground.tsx
-│   │   ├── config/
-│   │   │   └── env.ts            # Configurações de ambiente
-│   │   ├── data/
-│   │   │   └── graph.json        # Dataset do grafo (gerado)
+│   │   ├── components/            # GameBoard, modais, efeitos
+│   │   ├── config/env.ts
 │   │   ├── lib/
-│   │   │   ├── graph.ts          # Camada de grafo (Cytoscape headless)
-│   │   │   └── share.ts          # Compartilhamento do resultado
-│   │   ├── App.tsx               # Componente principal
-│   │   └── main.tsx              # Ponto de entrada
+│   │   │   ├── backend.ts         # cliente do backend Amplify
+│   │   │   ├── graph.ts           # carga do grafo + Cytoscape headless
+│   │   │   └── share.ts
+│   │   ├── App.tsx
+│   │   └── main.tsx
 │   ├── package.json
 │   └── vite.config.ts
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── service.py        # Integração TMDB
-│   │   │   └── v1/
-│   │   │       ├── endpoints.py  # Rotas (só-TMDB) + health
-│   │   │       └── api.py        # Configuração das rotas
-│   │   ├── core/
-│   │   │   └── config.py         # Configurações do backend
-│   │   ├── models.py             # Modelos Pydantic
-│   │   └── main.py               # Aplicação FastAPI
-│   ├── tests/                    # Testes automatizados
-│   ├── requirements.txt
-│   └── docker-compose.yml
-└── neo4j/                        # CSVs: FONTE do dataset do grafo
+└── neo4j/                         # CSVs: FONTE do dataset do grafo
     ├── atores_nodes.csv
     ├── novelas_nodes.csv
     └── relationships.csv
@@ -100,43 +66,31 @@ conecte-os-globais/
 ## 🛠️ Como Executar
 
 ### Pré-requisitos
-
-- **Node.js 20+** e npm/yarn
-- **Python 3.11+** e pip
+- **Node.js 22.12+** e npm
+- **AWS CLI v2** recente (com `aws amplifygen3`)
+- **Docker** ou **Podman** (stack local do backend)
 - **TMDB_API_TOKEN** (para as imagens)
-
+- Python 3.10+ só para regenerar as migrations a partir dos CSVs
 ### Desenvolvimento Local
-
-#### Backend
-
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env              # edite com seu TMDB_API_TOKEN
-uvicorn app.main:app --reload     # http://localhost:8000
-```
-
-#### Frontend
-
 ```bash
 cd frontend
 npm install
-npm run build:graph               # gera src/data/graph.json a partir dos CSVs (se mudaram)
-# crie um .env com: VITE_API_ENDPOINT=http://localhost:8000
-npm run dev                       # http://localhost:5173
+aws amplifygen3 local run                  # backend local (Postgres + Data API) + Vite em :5173
+TMDB_API_TOKEN=... npm run dev:server      # outro terminal: proxy TMDB em :8000
+npm test
 ```
-
-> O frontend precisa do backend no ar **apenas** para as imagens (TMDB). Toda a
-> lógica de grafo (sorteio, conexões, caminho) funciona offline.
-
-#### Com Docker
-
+Com Podman, antes: `export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')`.
+Detalhes em [docs/09-guia-desenvolvimento.md](./docs/09-guia-desenvolvimento.md).
+### Deploy
+Push na `main` roda os testes e publica em produção pelo GitHub Actions
+(`.github/workflows/main.yml`). Manualmente:
 ```bash
-docker-compose up --build         # backend em http://localhost:8000
+cd frontend
+printf %s "$TMDB_API_TOKEN" | aws amplifygen3 var set TMDB_API_TOKEN --secret -e preview   # uma vez por ambiente
+aws amplifygen3 deploy                     # preview
+aws amplifygen3 deploy -e production       # produção
 ```
-
+Detalhes em [docs/08-deploy-infraestrutura.md](./docs/08-deploy-infraestrutura.md).
 ## 🎮 Como Jogar
 
 1. **Iniciar Jogo**: Clique em "Novo jogo" para sortear dois atores aleatórios.
@@ -147,48 +101,30 @@ docker-compose up --build         # backend em http://localhost:8000
 
 ## 📡 API Endpoints
 
-Backend **só-TMDB** (imagens):
+Servidor Node em `/api` (imagens do TMDB); o grafo é lido direto da Data API do backend Amplify
+([referência](./docs/07-api-reference.md)):
 
 - `GET /api/v1/atores/{name}` — imagem (perfil) de um ator
 - `GET /api/v1/novelas/{name}` — imagem (poster) de uma novela
 - `GET /api/v1/health` — status da API
 
-## 🗄️ Dados do Grafo
-
-Não há banco de dados em runtime. O grafo (atores, novelas e relações) é um
-**dataset estático** gerado a partir dos 3 CSVs em `neo4j/`
-(`atores_nodes.csv`, `novelas_nodes.csv`, `relationships.csv`) e embarcado no
-frontend como `frontend/src/data/graph.json`
-(**7.700 atores · 303 novelas · 20.658 relações**).
-
-No boot, o app carrega esse JSON numa instância **headless** do Cytoscape, que
-atua como o índice de grafo consultável (`aStar`, `bfs`, `dijkstra`). O board
-visível recebe apenas os nós que o jogador adiciona.
-
+## 🗄 Dados do Grafo
+Os 3 CSVs em `neo4j/` (`atores_nodes.csv`, `novelas_nodes.csv`, `relationships.csv`) foram
+convertidos em migrations SQL (`frontend/migrations/`) que criam e populam o grafo no Postgres
+do Amplify (**7.700 atores · 303 novelas · 20.658 relações**):
+- `nodes(id, label 'Ator'|'Novela', name)`
+- `edges(id, source_id, target_id, label 'ACTED_IN', personagem)`
 ```bash
 cd frontend
-npm run build:graph   # python3 scripts/build-graph.py -> src/data/graph.json
+npm run build:migrations   # python3 scripts/build-migrations.py
 ```
-
-> A pasta `neo4j/` mantém só os **CSVs de origem** do dataset — não há mais um
-> banco Neo4j em uso.
-
+> A pasta `neo4j/` mantém só os **CSVs de origem**; não há banco Neo4j em uso.
 ## 🔧 Configuração
 
 ### Variáveis de Ambiente
-
-#### Backend (.env)
-```env
-TMDB_API_TOKEN="token"
-FRONTEND_URL="http://localhost:5173"
-CORS_ORIGINS="https://conecteosglobais.igormarcelo.dev.br"
-```
-
-#### Frontend (.env)
-```env
-VITE_API_ENDPOINT=http://localhost:8000
-```
-
+- `TMDB_API_TOKEN` — segredo do servidor (`aws amplifygen3 var set TMDB_API_TOKEN --secret -e <env>`, valor pelo stdin; em dev, variável do shell)
+- `AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY` — injetadas pelo Amplify no build
+- `VITE_API_ENDPOINT` — opcional; vazio = mesma origem (`/api`)
 ## 📝 Licença
 
 Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para detalhes.

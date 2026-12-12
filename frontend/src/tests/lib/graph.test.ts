@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { ElementsDefinition } from "cytoscape";
 
 /**
- * Testa a camada graph.ts (Cytoscape headless) com um dataset PEQUENO mockado,
+ * Testa a camada graph.ts (Cytoscape headless) com um dataset PEQUENO em memória,
  * validando a equivalência com a semântica do Neo4j antigo:
  *  - getRandomAtor só devolve nós ator
  *  - listNovelasByAtor / listAtoresByNovela: vizinhos corretos, ordenados, únicos
@@ -29,13 +30,13 @@ const mockGraph = {
   ],
 };
 
-vi.mock("@/data/graph.json", () => ({ default: mockGraph }));
 
 let graph: typeof import("@/lib/graph");
 
 beforeEach(async () => {
   vi.resetModules();
   graph = await import("@/lib/graph");
+  graph.setGraphElements(mockGraph as unknown as ElementsDefinition);
 });
 
 describe("graph.ts — camada local (substituta do Neo4j)", () => {
@@ -90,5 +91,41 @@ describe("graph.ts — camada local (substituta do Neo4j)", () => {
     const r = graph.findFilterShortestPath(["A", "C"], played);
     expect(r.found).toBe(false);
     expect(r.grau).toBe(0);
+  });
+});
+
+describe("graph.ts — conversão das linhas do banco (tabelas nodes/edges)", () => {
+  const nodes = [
+    { id: "ator_A", label: "Ator" as const, name: "Ana" },
+    { id: "ator_B", label: "Ator" as const, name: "Bia" },
+    { id: "novela_X", label: "Novela" as const, name: "Xênia" },
+  ];
+
+  it("usa o nome como id do nó e mapeia label -> type", () => {
+    const els = graph.rowsToElements(nodes, []);
+    expect(els.nodes?.map((n) => n.data)).toEqual([
+      { id: "Ana", label: "Ana", type: "ator" },
+      { id: "Bia", label: "Bia", type: "ator" },
+      { id: "Xênia", label: "Xênia", type: "novela" },
+    ]);
+  });
+
+  it("resolve source_id/target_id para nomes e ignora arestas órfãs", () => {
+    const els = graph.rowsToElements(nodes, [
+      { id: "e1", source_id: "ator_A", target_id: "novela_X", personagem: "Maria" },
+      { id: "e2", source_id: "ator_B", target_id: "novela_X", personagem: null },
+      { id: "e3", source_id: "ator_B", target_id: "inexistente", personagem: null },
+    ]);
+    expect(els.edges?.map((e) => e.data)).toEqual([
+      { id: "Ana__Xênia", source: "Ana", target: "Xênia", personagem: "Maria" },
+      { id: "Bia__Xênia", source: "Bia", target: "Xênia", personagem: "" },
+    ]);
+  });
+
+  it("getFullGraph falha com mensagem clara antes do loadGraph", async () => {
+    vi.resetModules();
+    const fresh = await import("@/lib/graph");
+    expect(fresh.isGraphLoaded()).toBe(false);
+    expect(() => fresh.getFullGraph()).toThrow(/loadGraph/);
   });
 });

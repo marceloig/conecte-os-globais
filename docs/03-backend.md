@@ -1,160 +1,93 @@
-# 03 — Backend (FastAPI)
+# 03 — Backend
 
-O backend é um **proxy de imagens do TMDB**. Ele não tem banco de dados nem
-lógica de grafo — isso vive no frontend (Cytoscape). Veja
-[05 - Dados do Grafo](./05-banco-de-dados.md).
+O backend tem duas partes, ambas publicadas pelo mesmo app do AWS Amplify Gen 3:
 
-## Estrutura de Diretórios
+| Parte | Onde está | O que faz |
+|---|---|---|
+| **Backend Amplify** | `frontend/amplify.jsonc` (`"backend": {}`) + `frontend/migrations/` | Postgres gerenciado com o grafo (`nodes`, `edges`) e a Data API (PostgREST) que o navegador lê |
+| **Servidor Node** | `frontend/server/` | API Hono em `/api/v1`: proxy de imagens do TMDB |
+
+> A antiga API FastAPI (`backend/`) foi removida. Suas rotas de imagem foram portadas
+> para o servidor Node com as mesmas URLs e o mesmo formato de resposta.
+
+## Backend Amplify (Postgres + Data API)
+
+- **Schema**: definido só por migrations em `frontend/migrations/` (ver
+  [05 - Dados do Grafo](./05-banco-de-dados.md)). `aws amplifygen3 local run` aplica as
+  pendentes na stack local; `aws amplifygen3 deploy` aplica no ambiente de destino.
+- **Acesso**: o navegador usa a **chave publicável** (`AMPLIFY_BACKEND_PUBLISHABLE_KEY`),
+  que só concede o papel `anon`. As duas tabelas têm RLS ligada, política de `select`
+  para `anon`/`authenticated` e **nenhum** grant de escrita: uma escrita anônima responde
+  `401` (`42501 permission denied`).
+- **Endpoint**: `AMPLIFY_BACKEND_URL`, injetado pelo Amplify em cada build e no
+  `local run` (local: `http://localhost:3001`). Produção:
+  `https://conecte-os-globais.backend.amplify.app`.
+- **Limite de leitura**: a Data API devolve no máximo 1.000 linhas por requisição; o
+  frontend pagina com `range()` (ver [04 - Frontend](./04-frontend.md)).
+- **Autenticação de usuários**: não é usada pelo jogo. O bloco `backend.auth` não está
+  configurado, então valem os padrões do Amplify.
+
+## Servidor Node (`frontend/server/`)
+
+### Estrutura
 
 ```
-backend/
-├── app/
-│   ├── __init__.py
-│   ├── main.py                 # Aplicação FastAPI principal (+ load_dotenv)
-│   ├── models.py               # Modelos Pydantic
-│   ├── api/
-│   │   ├── __init__.py
-│   │   ├── service.py          # Serviço de integração com TMDB
-│   │   └── v1/
-│   │       ├── __init__.py
-│   │       ├── api.py          # Configuração dos routers
-│   │       └── endpoints.py    # Handlers das rotas (só-TMDB) + health
-│   └── core/
-│       ├── __init__.py
-│       └── config.py           # Configurações (Pydantic Settings)
-├── tests/                      # Testes automatizados (pytest)
-├── .env                        # Variáveis de ambiente (não versionado)
-├── .env.example                # Template de variáveis de ambiente
-├── Dockerfile                  # Build
-├── docker-compose.yml          # Orquestração (apenas a API)
-└── requirements.txt            # Dependências Python
+frontend/server/
+├── index.ts      # entrypoint: serve(createApp()) em HOST/PORT
+├── app.ts        # rotas Hono, cache, validação e erros
+├── tmdb.ts       # cliente TMDB
+└── app.test.ts   # testes (Vitest, ambiente node)
 ```
 
-## Aplicação Principal (`main.py`)
+O TypeScript é compilado para `server-dist/` por `tsc -p tsconfig.server.json` (parte de
+`npm run build`). No deploy, o `@aws-amplifygen3/adapter-nodejs` empacota
+`server-dist/index.js` e roteia `/api` para ele; o resto vem de `dist/`.
 
-```python
-from dotenv import load_dotenv
-load_dotenv()  # carrega o .env antes dos imports que leem os.getenv (ex.: TMDBService)
+### Rotas
 
-app = FastAPI(
-    title="Conecte os Globais API",
-    version="1.0.0",
-    openapi_url="/api/v1/openapi.json"
-)
-```
+| Método | Rota | Resposta |
+|---|---|---|
+| `GET` | `/api/v1/health` | `{ "status": "healthy", "message": "API is running successfully" }` |
+| `GET` | `/api/v1/atores/:name` | `{ id, name, img }`: foto de perfil do primeiro resultado de `/search/person` |
+| `GET` | `/api/v1/novelas/:name` | `{ id, name, img }`: poster da primeira série com `origin_country[0] === "BR"` em `/search/tv` |
 
-- **`load_dotenv()`**: carrega o `.env` no ambiente logo no início, antes de
-  qualquer import que leia `os.getenv` (notavelmente o `TMDBService`).
-- **CORS**: aceita requisições do frontend (`FRONTEND_URL` + `CORS_ORIGINS`).
-- **Router**: todas as rotas são prefixadas com `/api/v1`.
-- **Documentação**: Swagger UI em `/docs`, ReDoc em `/redoc`.
+Detalhes e códigos de erro em [07 - API Reference](./07-api-reference.md).
 
-## Modelos de Dados (`models.py`)
+### Cliente TMDB (`tmdb.ts`)
 
-### HealthResponse
+- Base `https://api.themoviedb.org/3`, `language=pt-BR`, header `Authorization: Bearer <TMDB_API_TOKEN>`.
+- Timeout de 30 s (`AbortSignal.timeout`).
+- Erros viram `TMDBError` com status HTTP: `401` (token inválido), `404`, `504` (timeout),
+  `502` (outro erro do TMDB ou falha de rede), `500` (token ausente).
+- Sem imagem no TMDB, `img` é `""` (o FastAPI antigo devolvia a URL com `None`).
+- `fetch` é injetável (`new TMDBClient({ fetchImpl })`), o que permite testar sem rede.
 
-```python
-class HealthResponse(BaseModel):
-    status: str       # "healthy"
-    message: str      # "API is running successfully"
-```
+### Cache e validação (`app.ts`)
 
-### Ator
-
-```python
-class Ator(BaseModel):
-    id: str                   # Identificador (nome do ator)
-    name: str                 # Nome do ator
-    img: Optional[str] = ''   # URL da imagem (TMDB)
-```
-
-### Novela
-
-```python
-class Novela(BaseModel):
-    id: str                   # Identificador (nome da novela)
-    name: str                 # Nome da novela
-    img: Optional[str] = ''   # URL do poster (TMDB)
-```
-
-> Não há modelos de grafo (`GraphNode`/`PathRequest`/`PathResponse`): o grafo e
-> o pathfinding são do frontend.
-
-## Rotas (`api/v1/endpoints.py`)
-
-```python
-@router.get("/novelas/{name}", response_model=Novela)   # poster via TMDB
-@router.get("/atores/{name}", response_model=Ator)       # perfil via TMDB
-@router_health.get("/health", response_model=HealthResponse)
-```
-
-Cada rota de imagem chama o `TMDBService` e devolve a URL da imagem montada a
-partir do `profile_path` / `poster_path` retornado pelo TMDB.
-
-## Serviço TMDB (`api/service.py`)
-
-Classe `TMDBService` para integração com a API do [The Movie Database](https://www.themoviedb.org/).
+- Cache em memória por instância, chave `ator:<nome>` / `novela:<nome>`, TTL de 1 hora e
+  no máximo 5.000 entradas (descarta a mais antiga).
+- Nome vazio ou com mais de 200 caracteres responde `400`.
 
 ### Configuração
 
-- **Autenticação**: Bearer token via variável `TMDB_API_TOKEN`
-- **Base URL**: `https://api.themoviedb.org/3`
-- **Idioma padrão**: `pt-BR`
-- **Timeout**: 30 segundos
+| Variável | Onde | Descrição |
+|---|---|---|
+| `TMDB_API_TOKEN` | Segredo do Amplify por ambiente (`aws amplifygen3 var set TMDB_API_TOKEN --secret -e <env>`); em dev, variável do shell | Token Bearer (v4) do TMDB |
+| `HOST` / `PORT` | Definidas pelo Amplify em runtime | Endereço de escuta. Em dev: `127.0.0.1:8000` |
 
-### Métodos usados pelo jogo
+### Executar localmente
 
-| Método | Descrição | Uso |
-|--------|-----------|-----|
-| `search_person(query)` | Busca pessoa por nome, retorna o primeiro resultado | `profile_path` (foto do ator) |
-| `search_tv_shows(query)` | Busca séries/novelas, filtra por origem brasileira | `poster_path` (poster da novela) |
-
-### Tratamento de Erros
-
-- **Timeout (504)**: requisição excedeu 30s
-- **Unauthorized (401)**: token TMDB inválido
-- **Not Found (404)**: recurso não encontrado
-- **Erro genérico (500)**: falha interna
-
-## Configuração (`core/config.py`)
-
-Utiliza `pydantic-settings` para gerenciar configurações via variáveis de ambiente.
-
-```python
-class Settings(BaseSettings):
-    app_name: str = "Conecte os Globais API"
-    version: str = "1.0.0"
-    debug: bool = False
-    api_v1_str: str = "/api/v1"
-    frontend_url: str = "http://localhost:5173"
-    cors_origins: str = ""
-
-    @computed_field
-    @property
-    def backend_cors_origins(self) -> list[str]:
-        origins = [self.frontend_url]
-        if self.cors_origins:
-            origins.extend(o.strip() for o in self.cors_origins.split(",") if o.strip())
-        return origins
+```bash
+cd frontend
+TMDB_API_TOKEN=... npm run dev:server   # tsx watch server/index.ts → http://127.0.0.1:8000
 ```
 
-## Dependências (`requirements.txt`)
+O Vite encaminha `/api` para esse endereço (`server.proxy` em `vite.config.ts`;
+`API_PROXY_TARGET` troca o destino).
 
-| Pacote | Versão | Uso |
-|--------|--------|-----|
-| `fastapi[standard]` | 0.116.1 | Framework web |
-| `uvicorn[standard]` | 0.35.0 | Servidor ASGI |
-| `pydantic` | 2.11.0 | Validação de dados |
-| `pydantic-settings` | 2.10.1 | Configuração via env vars |
-| `python-dotenv` | 1.1.0 | Carga do `.env` no ambiente |
-| `httpx` | 0.28.1 | Cliente HTTP async (TMDB) |
+### Testes
 
-## Testes (`tests/`)
-
-Testes com `pytest` e `TestClient` do FastAPI, mockando o `TMDBService`:
-
-- `test_health.py` / `test_main.py` — health check
-- `test_atores.py` / `test_novelas.py` — rotas de imagem (TMDB) e 404 das rotas de grafo removidas
-- `test_models.py` — modelos `Ator`/`Novela`/`HealthResponse`
-- `test_config.py` — configurações e CORS
-- `test_tmdb_service.py` — serviço TMDB
+```bash
+cd frontend
+npx vitest --run server/app.test.ts
+```

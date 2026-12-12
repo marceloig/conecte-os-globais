@@ -17,7 +17,7 @@ import cytoscape, { type Core, type NodeSingular } from "cytoscape";
 import { Box, Flex, Button, Popover, Table, ScrollArea, TextField } from "@radix-ui/themes";
 import { PlusIcon } from "@radix-ui/react-icons";
 import axios from "axios";
-import { env } from "@/config/env";
+import { API_BASE } from "@/config/env";
 import {
   listNovelasByAtor,
   listAtoresByNovela,
@@ -333,8 +333,8 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
       try {
         const url =
           row.type === "novela"
-            ? `${env.VITE_API_ENDPOINT}/api/v1/novelas/${row.name}`
-            : `${env.VITE_API_ENDPOINT}/api/v1/atores/${row.name}`;
+            ? `${API_BASE}/api/v1/novelas/${encodeURIComponent(row.name)}`
+            : `${API_BASE}/api/v1/atores/${encodeURIComponent(row.name)}`;
         const res = await axios.get(url);
         img = res.data.img;
       } catch (error) {

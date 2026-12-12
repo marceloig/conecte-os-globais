@@ -16,18 +16,20 @@ O jogador precisa construir esse caminho manualmente, escolhendo novelas e atore
 
 ## Fluxo do Jogo
 
-1. O jogador clica em **"Novo Jogo"**
-2. Dois atores aleatórios são sorteados e exibidos como nós no grafo
-3. O jogador clica em um ator para ver as novelas em que ele participou
-4. Ao selecionar uma novela, ela é adicionada ao grafo como um novo nó
-5. O jogador clica na novela para ver os atores que participaram dela
-6. O processo se repete até que os dois atores iniciais estejam conectados
-7. A cada adição de nó, o sistema verifica automaticamente se existe um caminho válido
-8. Quando o caminho é encontrado, um modal de vitória é exibido com o grau de separação
+1. Ao abrir o app, o grafo completo é baixado do backend (botão "Novo jogo" mostra "Carregando...")
+2. O jogador clica em **"Novo jogo"**
+3. Dois atores aleatórios são sorteados e exibidos como nós no grafo
+4. O jogador clica em um ator para ver as novelas em que ele participou
+5. Ao selecionar uma novela, ela é adicionada ao grafo como um novo nó
+6. O jogador clica na novela para ver os atores que participaram dela
+7. O processo se repete até que os dois atores iniciais estejam conectados
+8. A cada adição de nó, o sistema verifica automaticamente se existe um caminho válido
+9. Quando o caminho é encontrado, um modal de vitória é exibido com o grau de separação
 
 ## Objetivos Técnicos
 
-- Modelar relações entre entidades como **grafo** e resolvê-las **no frontend** com o **Cytoscape.js** (pathfinding `aStar`/`bfs`), sem banco em runtime
+- Persistir o grafo (atores, novelas e participações) no **Postgres do AWS Amplify Gen 3**, em um modelo de nós e arestas
+- Resolver consultas e pathfinding **no navegador** com o **Cytoscape.js** (`aStar`), sem ida ao servidor a cada jogada
 - Criar uma interface interativa com **visualização de grafos** usando Cytoscape.js
 - Integrar com a **API do TMDB** para enriquecer os dados com imagens de atores e novelas
 - Coletar dados reais do site **Memória Globo** usando web scraping com Scrapy
@@ -42,69 +44,36 @@ Fãs de novelas brasileiras e entusiastas de jogos de trivia/conexão que queira
 | Camada | Tecnologias |
 |---|---|
 | **Frontend** | React 19, TypeScript, Vite, Cytoscape.js, Radix UI, Tailwind CSS |
-| **Backend** | Python 3.11+, FastAPI, Pydantic, Uvicorn (proxy de imagens TMDB) |
-| **Grafo** | Dataset estático (`graph.json`) consultado por Cytoscape headless no frontend |
+| **Banco do grafo** | Postgres do backend AWS Amplify Gen 3, lido pela Data API (`@aws-amplifygen3/backend-client-js`) |
+| **Servidor** | Node.js + Hono (`frontend/server/`), proxy de imagens TMDB em `/api` |
 | **Web Scraping** | Scrapy |
 | **API Externa** | TMDB (imagens de atores e novelas) |
-| **Deploy** | Docker, AWS ECS (Fargate) |
+| **Deploy** | AWS Amplify Gen 3, GitHub Actions |
 
 ## Testes
 
-O projeto possui suítes de testes automatizados tanto no backend quanto no frontend.
+Todos os testes ficam no projeto `frontend/` e rodam com **Vitest**.
 
-### Backend — pytest
-
-- **Framework:** pytest com FastAPI `TestClient`
-- **Localização:** `backend/tests/`
-- **Total:** 33 testes
+- **Framework:** Vitest + React Testing Library (jsdom) para o navegador; ambiente `node` para o servidor
+- **Total:** 40 testes
 
 | Arquivo | Cobertura |
 |---|---|
-| `test_health.py` | Endpoint de health check |
-| `test_main.py` | Inicialização da aplicação FastAPI |
-| `test_config.py` | Configurações e variáveis de ambiente |
-| `test_models.py` | Modelos Pydantic (`Ator`, `Novela`, `HealthResponse`) |
-| `test_atores.py` | Rota de imagem de ator (TMDB) + 404 das rotas de grafo removidas |
-| `test_novelas.py` | Rota de imagem de novela (TMDB) |
-| `test_tmdb_service.py` | Integração com a API do TMDB |
+| `src/tests/lib/graph.test.ts` | Camada de grafo (Cytoscape headless): random, conexões, caminho mais curto filtrado, caso sem caminho, conversão das linhas `nodes`/`edges` do banco |
+| `src/tests/lib/share.test.ts` | Geração do texto de resultado e Web Share API |
+| `src/tests/lib/utils.test.ts` | Utilitário `cn()` — merge, dedup, condicionais |
+| `server/app.test.ts` | Rotas `/api/v1` (health, atores, novelas), cache, erros do TMDB, validação de entrada |
 
-**Como executar:**
-
-```bash
-cd backend
-
-# Executar todos os testes
-pytest -v
-
-# Executar um arquivo específico
-pytest tests/test_atores.py -v
-
-# Executar com cobertura (requer pytest-cov)
-pytest --cov=app -v
-```
-
-### Frontend — Vitest
-
-- **Framework:** Vitest + React Testing Library + jsdom
-- **Localização:** `frontend/src/tests/`
-- **Total:** 30 testes
-
-| Arquivo | Cobertura |
-|---|---|
-| `lib/graph.test.ts` | Camada de grafo local (Cytoscape headless): random, conexões, caminho mais curto filtrado, caso sem caminho |
-| `lib/share.test.ts` | Geração do texto de resultado e Web Share API |
-| `lib/utils.test.ts` | Utilitário `cn()` — merge, dedup, condicionais |
-
-> Os testes acoplados ao ReactFlow (board, nós) foram substituídos pela
-> verificação da camada `graph.ts` e por verificação visual do board Cytoscape.
+Os testes não fazem chamadas reais: o `fetch` do TMDB é injetado como mock e o grafo é montado em memória com `setGraphElements()`.
 
 **Como executar:**
 
 ```bash
 cd frontend
-
 npm run test              # todos
 npm run test:watch        # modo watch
 npm run test:coverage     # cobertura
-npx vitest --run src/tests/lib/graph.test.ts
+npx vitest --run server/app.test.ts
 ```
+
+O mesmo `npm test` roda no GitHub Actions antes de cada deploy (ver [08 - Deploy](./08-deploy-infraestrutura.md)).

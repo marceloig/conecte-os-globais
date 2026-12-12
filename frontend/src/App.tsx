@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import "@radix-ui/themes/styles.css";
 import { Box, Button, Container, Flex } from '@radix-ui/themes';
 import GameBoard, { type GameBoardHandle } from './components/GameBoard';
@@ -6,8 +6,8 @@ import ModalEndGame from './components/ModalEndGame';
 import ModalHowToPlay from './components/ModalHowToPlay';
 import FuzzyText from './components/FuzzyText';
 import TvStaticBackground from './components/TvStaticBackground';
-import { env } from "@/config/env";
-import { getRandomAtor, type ShortestPathResult } from "@/lib/graph";
+import { API_BASE } from "@/config/env";
+import { getRandomAtor, loadGraph, type ShortestPathResult } from "@/lib/graph";
 import axios from "axios";
 import './index.css'
 
@@ -25,11 +25,26 @@ function App() {
   const [openDialog, setOpenDialog] = useState(false);
   const [result, setResult] = useState<ShortestPathResult | null>(null);
   const [isLoadingNewGame, setIsLoadingNewGame] = useState(false);
+  const [graphStatus, setGraphStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  /** baixa o grafo do backend Amplify (Postgres) 1x ao abrir o app */
+  useEffect(() => {
+    let cancelled = false;
+    loadGraph()
+      .then(() => !cancelled && setGraphStatus('ready'))
+      .catch((error) => {
+        console.error('[App] falha ao carregar o grafo', error);
+        if (!cancelled) setGraphStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /** busca só a imagem do ator no backend TMDB (preservado) */
   const fetchAtorImg = useCallback(async (name: string): Promise<string> => {
     try {
-      const res = await axios.get(`${env.VITE_API_ENDPOINT}/api/v1/atores/${name}`);
+      const res = await axios.get(`${API_BASE}/api/v1/atores/${encodeURIComponent(name)}`);
       return res.data.img ?? "";
     } catch (error) {
       if (axios.isAxiosError(error)) {
@@ -93,8 +108,18 @@ function App() {
               <ModalHowToPlay />
             </div>
             <div style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 4 }}>
-              <Button onClick={newGame} loading={isLoadingNewGame} variant='classic' color='amber'>
-                {isLoadingNewGame ? 'Carregando...' : 'Novo jogo'}
+              <Button
+                onClick={newGame}
+                loading={isLoadingNewGame || graphStatus === 'loading'}
+                disabled={graphStatus !== 'ready'}
+                variant='classic'
+                color='amber'
+              >
+                {graphStatus === 'error'
+                  ? 'Erro ao carregar o grafo'
+                  : isLoadingNewGame || graphStatus === 'loading'
+                    ? 'Carregando...'
+                    : 'Novo jogo'}
               </Button>
             </div>
           </div>

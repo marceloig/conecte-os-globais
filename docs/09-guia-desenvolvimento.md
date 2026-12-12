@@ -4,85 +4,87 @@
 
 | Ferramenta | Versão Mínima | Uso |
 |------------|---------------|-----|
-| Node.js | 20+ | Frontend |
-| npm | 9+ | Gerenciador de pacotes frontend |
-| Python | 3.11+ | Backend + script de build do grafo |
-| pip | 23+ | Gerenciador de pacotes Python |
-| Docker | 24+ | Containerização (opcional) |
-| Docker Compose | 2.0+ | Orquestração (opcional) |
+| Node.js | 22.12+ | Frontend, servidor Node e SDK do backend |
+| npm | 10+ | Pacotes |
+| AWS CLI v2 | Recente, com `aws amplifygen3` | Stack local, deploy, banco |
+| Docker **ou** Podman | — | Stack local do backend Amplify |
+| Python | 3.10+ | Só para regenerar as migrations a partir dos CSVs |
 
-> Não é necessário Neo4j: o grafo é um dataset estático servido pelo Cytoscape no
-> frontend. O backend só precisa de um `TMDB_API_TOKEN`.
+> Se `aws amplifygen3` responder `invalid choice`, a AWS CLI é antiga demais: atualize-a.
 
 ## Setup Local
 
-### 1. Clonar o Repositório
+### 1. Clonar e instalar
 
 ```bash
-git clone <url-do-repositorio>
-cd conecte-os-globais
-```
-
-### 2. Backend
-
-```bash
-cd backend
-python -m venv venv
-source venv/bin/activate   # macOS/Linux   (Windows: venv\Scripts\activate)
-pip install -r requirements.txt
-cp .env.example .env       # editar com o TMDB_API_TOKEN
-uvicorn app.main:app --reload --port 8000
-```
-
-**Variáveis obrigatórias no `.env`:**
-- `TMDB_API_TOKEN` — token da API TMDB ([obter aqui](https://www.themoviedb.org/settings/api))
-- `FRONTEND_URL` — origem do frontend para CORS (padrão `http://localhost:5173`)
-
-O backend estará em `http://localhost:8000`.
-
-### 3. Frontend
-
-```bash
-cd frontend
+git clone https://github.com/marceloig/conecte-os-globais.git
+cd conecte-os-globais/frontend
 npm install
-npm run build:graph        # gera src/data/graph.json a partir dos CSVs em ../neo4j
-echo "VITE_API_ENDPOINT=http://localhost:8000" > .env
-npm run dev
 ```
 
-O frontend estará em `http://localhost:5173` (use essa origem — é a permitida pelo
-CORS do backend por padrão). O backend só é necessário para as **imagens**; toda a
-lógica de grafo roda offline.
+### 2. Container runtime
+
+Com **Docker** rodando, nada a fazer. Com **Podman**, exporte o socket da máquina antes dos
+comandos `local`:
+
+```bash
+export DOCKER_HOST=unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')
+```
+
+### 3. Subir backend local + frontend
+
+```bash
+aws amplifygen3 local run
+```
+
+Isso:
+1. sobe a stack local (Postgres + Data API + auth) em container;
+2. aplica as migrations pendentes de `migrations/` (o grafo inteiro na primeira vez);
+3. inicia o Vite em `http://localhost:5173`, com `AMPLIFY_BACKEND_URL`
+   (`http://localhost:3001`) e `AMPLIFY_BACKEND_PUBLISHABLE_KEY` (`hpk_v1.local`).
+
+Rodar só `npm run dev` deixa o app sem as variáveis do backend, e o grafo não carrega.
+
+### 4. Servidor Node (imagens TMDB)
+
+Em outro terminal:
+
+```bash
+TMDB_API_TOKEN=<seu token> npm run dev:server   # http://127.0.0.1:8000
+```
+
+O Vite encaminha `/api` para ele. Sem o servidor, o jogo funciona, mas sem imagens.
 
 ## Comandos Úteis
 
-### Backend
+### Frontend e servidor
 
 ```bash
-uvicorn app.main:app --reload --port 8000   # servidor com hot reload
-pytest                                       # testes
-pytest -v                                    # testes verbose
-```
-
-### Frontend
-
-```bash
-npm run dev           # servidor de desenvolvimento
-npm run build:graph   # regenera o dataset do grafo (se os CSVs mudaram)
-npm run build         # typecheck + build de produção
-npm run preview       # preview do build
-npm test              # vitest
+npm test              # vitest (navegador + servidor)
 npm run lint          # eslint
+npm run build         # tsc + vite build + compila server/
+npm run build:migrations   # regenera migrations/*.sql a partir dos CSVs (ver aviso abaixo)
 ```
 
-### Docker
+### Stack local
 
 ```bash
-docker-compose up --build       # subir backend
-docker-compose up -d --build    # background
-docker-compose down             # parar
-docker-compose logs -f api      # logs
+aws amplifygen3 local status
+aws amplifygen3 local logs
+aws amplifygen3 local stop                 # para e mantém os dados
+aws amplifygen3 local migration list
+aws amplifygen3 local db query "select label, count(*) from nodes group by label"
+aws amplifygen3 local reset                # APAGA os dados locais e reaplica as migrations
 ```
+
+### Deploy
+
+```bash
+aws amplifygen3 deploy                     # preview
+aws amplifygen3 deploy -e production       # produção
+```
+
+Detalhes em [08 - Deploy e Infraestrutura](./08-deploy-infraestrutura.md).
 
 ### Scrapy
 
@@ -94,35 +96,43 @@ scrapy crawl novelas -O novelas.csv
 
 ## Fluxo de Trabalho
 
+Toda mudança de código vem com testes (Vitest) e passa em `npm test` antes do PR; o
+GitHub Actions roda os testes e o build em cada PR.
+
 ### Adicionando uma nova consulta de grafo
 
-1. Implementar a função em `frontend/src/lib/graph.ts` (usando a instância
-   Cytoscape headless — `getFullGraph()`).
-2. Adicionar um teste em `frontend/src/tests/lib/graph.test.ts`.
+1. Implementar a função em `frontend/src/lib/graph.ts`, usando `getFullGraph()`.
+2. Adicionar um teste em `frontend/src/tests/lib/graph.test.ts` (monte o grafo com
+   `setGraphElements()`).
 3. Consumir a função no `GameBoard.tsx` / `App.tsx`.
 
-### Adicionando um novo endpoint no backend
+### Adicionando uma rota no servidor Node
 
-1. Definir/ajustar o modelo Pydantic em `backend/app/models.py`.
-2. Criar o handler em `backend/app/api/v1/endpoints.py` (usando o `TMDBService`
-   quando precisar de imagens).
-3. Testar via Swagger UI (`http://localhost:8000/docs`).
+1. Criar a rota em `frontend/server/app.ts` (sob `/api/v1`).
+2. Integrações externas ficam em módulos próprios (como `server/tmdb.ts`), com `fetch` injetável.
+3. Testar em `frontend/server/app.test.ts` com `app.request(...)` e `fetch` mockado.
+4. Segredos novos: `aws amplifygen3 var set NOME --secret -e <env>` em cada ambiente.
+
+### Mudando o schema ou os dados do grafo
+
+1. `aws amplifygen3 local migration create --description "o que muda"`.
+2. Escrever o SQL no arquivo novo (tabela nova: com `grant`, `enable row level security` e políticas).
+3. `aws amplifygen3 local migration apply` e testar.
+4. `aws amplifygen3 deploy` (preview), conferir, e então produção.
+
+Nunca edite uma migration já aplicada, e não rode `npm run build:migrations` por cima das
+existentes: o Amplify recusa arquivos alterados (`checksum_mismatch`). Detalhes em
+[05 - Dados do Grafo](./05-banco-de-dados.md).
 
 ### Adicionando um novo componente React
 
 1. Criar o componente em `frontend/src/components/`.
 2. Importar e usar no componente pai (ex.: `App.tsx` ou `GameBoard.tsx`).
 
-### Atualizando os dados do grafo
-
-1. Executar o spider Scrapy para coletar dados atualizados.
-2. Processar/atualizar os CSVs em `neo4j/`.
-3. Rodar `npm run build:graph` para regenerar `frontend/src/data/graph.json`.
-
 ## Estrutura de Branches
 
 ```
-main            ← Produção
+main            ← Produção (push → deploy em production)
 ├── develop     ← Desenvolvimento
 │   ├── feature/nome-da-feature
 │   ├── fix/nome-do-bug
@@ -135,35 +145,38 @@ main            ← Produção
 2. Acessar **Settings → API**.
 3. Solicitar uma API key.
 4. Copiar o **API Read Access Token** (Bearer token).
-5. Adicionar ao `.env` como `TMDB_API_TOKEN`.
+5. Usar como `TMDB_API_TOKEN` (shell em dev; `var set --secret` no Amplify).
 
 ## Troubleshooting
 
-### Erro CORS no frontend
+### Botão mostra "Erro ao carregar o grafo"
 
-```
-Access to XMLHttpRequest has been blocked by CORS policy
-```
+O navegador não conseguiu ler `nodes`/`edges`. Verifique no console:
+- **"Backend não configurado"**: o app foi iniciado com `npm run dev` em vez de
+  `aws amplifygen3 local run`.
+- **CORS em `/rest`**: a origem do dev server não é confiável para o backend. Use o
+  `local run` (que registra a origem dele) ou adicione a origem em
+  `backend.auth.trustedOrigins` no `amplify.jsonc`.
+- **`PGRST205` (tabela não existe)**: migrations não aplicadas
+  (`aws amplifygen3 local migration list`).
 
-**Solução:** rode o frontend em `http://localhost:5173` (origem permitida por
-`FRONTEND_URL`) ou adicione sua origem a `CORS_ORIGINS` no `.env` do backend.
-Reinicie o backend após alterar.
+### `local run` falha com `container_runtime_not_found`
+
+Docker parado ou ausente. Inicie o Docker, ou use Podman com `DOCKER_HOST` (setup, passo 2).
 
 ### Imagens não carregam (TMDB)
 
-**Solução:** verificar o `TMDB_API_TOKEN`. Testar diretamente:
+- Em dev: o `npm run dev:server` está rodando com `TMDB_API_TOKEN`?
+- No Amplify: `aws amplifygen3 var list -e <env>` mostra `TMDB_API_TOKEN`? Variável
+  criada depois do último deploy exige novo deploy.
+- Teste o token direto:
 
 ```bash
 curl -H "Authorization: Bearer SEU_TOKEN" \
   "https://api.themoviedb.org/3/search/person?query=Fernanda+Montenegro&language=pt-BR"
 ```
 
-### Board vazio / grafo não carrega
+### `deploy` para em "The upload did not complete"
 
-**Solução:** confirmar que `frontend/src/data/graph.json` existe. Se faltar, rode
-`npm run build:graph` (precisa dos CSVs em `neo4j/`).
-
-### Frontend não conecta ao backend
-
-**Solução:** verificar `VITE_API_ENDPOINT` no `.env` do frontend e reiniciar o
-Vite após alterar variáveis de ambiente.
+Timeout de rede no envio para o S3. Confira com `aws amplifygen3 deployment list -e <env>`
+que nada foi criado e tente de novo.
