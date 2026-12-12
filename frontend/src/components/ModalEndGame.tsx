@@ -1,7 +1,8 @@
-import { Flex, Text, Button, Dialog, Heading } from '@radix-ui/themes';
+import { Dialog, Flex, Text } from '@radix-ui/themes';
 import { memo, useState, useCallback } from 'react';
 import { shareResult, type GameNode } from '../lib/share';
 import type { ShortestPathResult } from '@/lib/graph';
+import VsButton from './VsButton';
 
 interface ModalProps {
     open?: boolean;
@@ -10,11 +11,8 @@ interface ModalProps {
 }
 
 /**
- * ModalEndGame — modal de vitória. Mudança vs. versão ReactFlow:
- *  - não usa mais `useReactFlow` para animar arestas (o board Cytoscape anima a
- *    classe `.path` por conta própria); recebe o `result` do pathfinding local.
- *  - monta o texto do caminho ("A ➔ Novela ➔ B") a partir de `result.nodes`.
- *  - o compartilhamento (share.ts) é preservado integralmente.
+ * ModalEndGame — modal de vitória: o caminho encontrado ("A ➔ Novela ➔ B"),
+ * o grau de separação e o compartilhamento (share.ts).
  */
 function ModalEndGame({ open = false, onOpenChange, result }: ModalProps) {
     const [isSharing, setIsSharing] = useState(false);
@@ -35,63 +33,42 @@ function ModalEndGame({ open = false, onOpenChange, result }: ModalProps) {
         }
     }, [result]);
 
+    const nodes = result?.nodes ?? [];
+
     return (
         <Dialog.Root open={open} onOpenChange={onOpenChange}>
-            <Dialog.Content maxWidth="640px">
-                <Dialog.Title>Fim de jogo</Dialog.Title>
-                <Flex direction="column" gap="3">
-                    <Heading size="6" align="center">
-                        🏆 PARABÉNS! 🏆
-                    </Heading>
-                    <Text size="4" align="center">
-                        Você conseguiu conectar os artistas Globais através de suas conexões!
-                    </Text>
-                    <Flex
-                        wrap="wrap"
-                        align="center"
-                        justify="center"
-                        gap="2"
-                        style={{ rowGap: 8 }}
-                    >
-                        {(result?.nodes ?? []).map((n, i) => (
+            <Dialog.Content maxWidth="640px" className="vs-card">
+                <Dialog.Title className="vs-card__title" align="center">
+                    Parabéns!
+                </Dialog.Title>
+                <Dialog.Description className="vs-card__subtitle" align="center">
+                    VOCÊ CONECTOU OS GLOBAIS
+                </Dialog.Description>
+                <Flex direction="column" gap="4" mt="4">
+                    <Flex wrap="wrap" align="center" justify="center" gap="2" style={{ rowGap: 10 }}>
+                        {nodes.map((n, i) => (
                             <Flex key={`${n.name}-${i}`} align="center" gap="2">
-                                <span
-                                    style={{
-                                        display: 'inline-block',
-                                        padding: '4px 10px',
-                                        borderRadius: 9999,
-                                        fontSize: 13,
-                                        fontWeight: 600,
-                                        whiteSpace: 'nowrap',
-                                        color: '#fff',
-                                        backgroundColor: n.type === 'ator' ? '#3b82f6' : '#f97316',
-                                    }}
-                                >
-                                    {n.name}
-                                </span>
-                                {i < (result?.nodes?.length ?? 0) - 1 && (
-                                    <span style={{ opacity: 0.7, fontSize: 14 }}>➔</span>
+                                <span className={`vs-chip vs-chip--${n.type}`}>{n.name}</span>
+                                {i < nodes.length - 1 && (
+                                    <span aria-hidden="true" style={{ opacity: 0.7 }}>➔</span>
                                 )}
                             </Flex>
                         ))}
                     </Flex>
                     {typeof result?.grau === 'number' && (
-                        <Text size="2" align="center" color="gray">
-                            Grau de separação: {result.grau}
+                        <Text as="p" align="center">
+                            <span className="vs-grau">GRAU DE SEPARAÇÃO {result.grau}</span>
                         </Text>
                     )}
                 </Flex>
-
-                <Flex gap="3" mt="4" justify="end">
+                <Flex gap="3" mt="5" justify="end">
                     <Dialog.Close>
-                        <Button variant="soft" color="gray">
-                            Fechar
-                        </Button>
+                        <VsButton tone="ghost" size="sm">Fechar</VsButton>
                     </Dialog.Close>
-                    {result?.found === true && (result?.nodes?.length ?? 0) >= 3 && (
-                        <Button onClick={handleShare} disabled={isSharing}>
+                    {result?.found === true && nodes.length >= 3 && (
+                        <VsButton size="sm" onClick={handleShare} disabled={isSharing}>
                             {copyFeedback ? "Copiado!" : "Compartilhar"}
-                        </Button>
+                        </VsButton>
                     )}
                 </Flex>
             </Dialog.Content>

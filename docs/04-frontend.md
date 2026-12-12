@@ -17,24 +17,27 @@ frontend/
 ├── server/                         # API Node (Hono): proxy TMDB em /api (ver 03 - Backend)
 ├── src/
 │   ├── App.tsx                     # Componente principal do jogo
-│   ├── App.css                     # Estilos do App
-│   ├── main.tsx                    # Ponto de entrada (React DOM)
-│   ├── index.css                   # Estilos globais + efeito TV
+│   ├── main.tsx                    # Ponto de entrada (React DOM + Radix Theme)
+│   ├── index.css                   # Tema Vídeo Show: paleta, TV, CRT, botões, modais
 │   ├── vite-env.d.ts               # Tipos do Vite + variáveis do Amplify
 │   ├── components/
 │   │   ├── GameBoard.tsx           # Board Cytoscape + popover de conexões
 │   │   ├── ModalEndGame.tsx        # Modal de vitória
 │   │   ├── ModalHowToPlay.tsx      # Modal de instruções
-│   │   ├── FuzzyText.tsx           # Texto animado (Canvas)
-│   │   └── TvStaticBackground.tsx  # Fundo de estática de TV
+│   │   ├── TvSet.tsx               # TV 16:9, tela com efeitos analógicos, OSD, barras de cor
+│   │   ├── tvSignal.ts             # Estados do sinal (idle/loading/error/tuning/live)
+│   │   ├── TvStaticBackground.tsx  # Chuvisco (Canvas)
+│   │   ├── VideoShowLogo.tsx       # Logo no estilo Vídeo Show
+│   │   └── VsButton.tsx            # Botão do tema
 │   ├── config/
 │   │   └── env.ts                  # API_BASE (base das rotas /api)
 │   ├── lib/
 │   │   ├── backend.ts              # Cliente do backend Amplify
 │   │   ├── graph.ts                # Carga do grafo + Cytoscape headless
+│   │   ├── viewport.ts             # fitCapped(): enquadra o tabuleiro com zoom máximo
 │   │   ├── share.ts                # Compartilhamento do resultado
 │   │   └── utils.ts                # Utilitário cn() (clsx + twMerge)
-│   └── tests/                      # Vitest (graph, share, utils)
+│   └── tests/                      # Vitest (lib/ e components/)
 ├── public/
 ├── package.json
 ├── vite.config.ts                  # Vite: alias @/, define das variáveis Amplify, proxy /api
@@ -120,45 +123,93 @@ O `<GameBoard>` expõe uma API imperativa (`ref`): `reset(left, right)` semeia o
 atores iniciais; a verificação do caminho roda **dentro** do board a cada nó
 adicionado e sobe pelo callback `onWin(result)`.
 
+## Visual (tema Vídeo Show + TV analógica)
+
+A página é uma TV de tela plana 16:9 passando um sinal analógico, com as cores do Vídeo
+Show (TV Globo, 1983–2019). O cabeçalho tem o logo e os botões; a TV ocupa o resto da
+janela. As cores vêm do logo do programa e ficam em variáveis CSS em `index.css`:
+
+| Variável | Cor | Uso |
+|---|---|---|
+| `--vs-purple` `--vs-lilac` `--vs-pink` `--vs-orange` `--vs-mustard` `--vs-green` `--vs-teal` `--vs-sky` | `#6e65be` `#a572db` `#e24072` `#f3753a` `#d59d46` `#a1c16b` `#3794b5` `#4fbde0` | Barras largas do fundo e das barras de cor |
+| `--vs-s1` … `--vs-s8` | `#bf60a4` `#e7689f` `#ee8d25` `#f3d539` `#c1d542` `#72c365` `#3997b0` `#51c3dd` | Listras do logo (`--vs-stripes`): logo, faixa do gabinete, topo dos modais |
+| `--vs-pink-deep` / `--vs-teal-deep` | `#c22d5d` / `#24718d` | Artista / novela com texto branco (botões, chips, rótulos) |
+
+Fontes (Google Fonts, em `index.html`): **Bungee** (títulos e botões), **VT323** (OSD de
+TV) e **Inter** (texto).
+
+O `GameBoard` repete a paleta numa constante `COLORS`, porque o Cytoscape não lê variáveis
+CSS: artista em rosa (círculo), novela em azul (quadrado arredondado), ligação em amarelo
+e caminho vencedor em verde.
+
+### Estados da TV (`tvSignal.ts`)
+
+| Sinal | Quando | Tela |
+|---|---|---|
+| `loading` | Grafo carregando | Barras de cor + "SINTONIZANDO..." |
+| `idle` | Grafo pronto, sem jogo | Barras de cor + "SEM SINAL" |
+| `tuning` | ~450 ms depois de "Novo jogo" | Chuvisco forte, tela pula (troca de canal) |
+| `live` | Jogo em andamento | Tabuleiro, OSD "AO VIVO", tarja "HOJE: A × B" |
+| `error` | Grafo não carregou | "FORA DO AR" |
+
+O canal no OSD (`CH 04`) avança a cada novo jogo, e o LED da moldura fica verde com o
+jogo no ar. Efeitos de sinal analógico, todos em CSS e decorativos: tela liga com a linha
+branca, linhas de varredura com máscara RGB, faixa que rola, vinheta, reflexo e cintilação.
+Com `prefers-reduced-motion`, as animações e o chuvisco param.
+
+**Tamanho da tela:** `.tv__stage` é um container de tamanho (`container-type: size`) e a
+moldura usa `width: min(100cqw, 100cqh * 16 / 9)` com `aspect-ratio: 16 / 9`, ou seja, o
+maior 16:9 que cabe. Em 1440×900 a tela tem 1311×717 px. No celular em pé (até 820 px,
+`orientation: portrait`), a tela ocupa todo o espaço, o pé some, os botões ficam embaixo
+do logo e os dois artistas iniciais ficam um em cima do outro.
+
+**Zoom do tabuleiro:** ao enquadrar os nós, `fitCapped()` (`src/lib/viewport.ts`) limita o
+zoom a 1,3, para dois nós numa tela grande não virarem círculos gigantes.
+
 ## Componentes
+
+### `TvSet.tsx`
+
+TV de tela plana: moldura fina com marca e LED, pé central, tela com o conteúdo (o
+tabuleiro), OSD, barras de cor (`idle`/`loading`), "fora do ar" (`error`) e tarja inferior
+(`live`). Os botões ficam no cabeçalho do `App`.
 
 ### `GameBoard.tsx`
 
 **Responsabilidades:**
 - Monta um `cytoscape()` visível; estilos por **seletor de tipo**
-  (`node[type="ator"]`/`node[type="novela"]`) para cor de borda e badge;
-  a imagem TMDB entra via o seletor `node[img]` (só quando há URL).
-- Ao **clicar** num nó, abre um `Popover` (Radix) com as conexões daquele nó,
-  consultadas **localmente** por `listNovelasByAtor` / `listAtoresByNovela`.
-- Ao **adicionar** um nó: busca a imagem em `/api/v1/atores|novelas/{name}` (nome com
-  `encodeURIComponent`), insere o nó e **auto-conecta** arestas para todos os nós já no
-  board que sejam vizinhos no grafo completo; reposiciona com layout `cose`.
-- Dispara `findFilterShortestPath` sempre que há ≥ 3 nós.
+  (`node[type="ator"]`/`node[type="novela"]`); a imagem TMDB entra via o seletor
+  `node[img]` (só quando há URL).
+- Ao **clicar** num nó, abre um `Popover` (Radix, classe `vs-card vs-popover`) com as
+  conexões daquele nó, consultadas **localmente** por `listNovelasByAtor` /
+  `listAtoresByNovela`, com filtro e botão "+" por item.
+- Ao **adicionar** um nó: busca a imagem em `/api/v1/atores|novelas/{name}`, insere o nó e
+  **auto-conecta** arestas para todos os nós já no board que sejam vizinhos no grafo
+  completo; reposiciona com layout `cose`.
+- Dispara `findFilterShortestPath` sempre que há ≥ 3 nós e destaca o caminho vencedor.
 
 ### `ModalEndGame.tsx`
 
-Modal de vitória. Recebe o `ShortestPathResult`, monta o texto do caminho
-(`A ➔ Novela ➔ B`) e oferece o compartilhamento (`lib/share.ts`).
+Modal de vitória: caminho em chips (rosa = artista, azul = novela), grau de separação no
+estilo OSD e compartilhamento (`lib/share.ts`).
 
 ### `ModalHowToPlay.tsx`
 
-Instruções do jogo (objetivo, interação, desafio do caminho mais curto).
+Instruções do jogo e legenda das cores.
 
-### `FuzzyText.tsx`
+### `VideoShowLogo.tsx`
 
-Título animado via Canvas com efeito "fuzzy/glitch".
+"CONECTE OS / GL▮BAIS": o "O" vira o bloco de listras, como o "OO" do logo do Vídeo Show.
+É um desenho próprio, não o logo da Globo.
 
-| Prop | Default | Descrição |
-|------|---------|-----------|
-| `baseIntensity` | `0.18` | Intensidade base |
-| `hoverIntensity` | `0.5` | Intensidade no hover |
-| `enableHover` | `true` | Habilita o efeito no hover |
-| `fontSize` | `clamp(2rem, 8vw, 8rem)` | Tamanho da fonte |
+### `VsButton.tsx`
+
+Botão com relevo de painel de TV. Props: `tone` (`pink`, `teal`, `ghost`), `size`
+(`md`, `sm`) e `loading` (spinner + desabilitado + `aria-busy`).
 
 ### `TvStaticBackground.tsx`
 
-Canvas de estática de TV (ruído cinza ~20 fps), compondo o visual CRT com os
-`scanlines`/vinheta do `index.css`.
+Canvas de chuvisco (~20 fps). A opacidade vem do estado do sinal (`STATIC_OPACITY`).
 
 ## Dependências Principais
 

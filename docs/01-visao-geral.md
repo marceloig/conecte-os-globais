@@ -55,13 +55,15 @@ Fãs de novelas brasileiras e entusiastas de jogos de trivia/conexão que queira
 Todos os testes ficam no projeto `frontend/` e rodam com **Vitest**.
 
 - **Framework:** Vitest + React Testing Library (jsdom) para o navegador; ambiente `node` para o servidor
-- **Total:** 40 testes
+- **Total:** 60 testes
 
 | Arquivo | Cobertura |
 |---|---|
 | `src/tests/lib/graph.test.ts` | Camada de grafo (Cytoscape headless): random, conexões, caminho mais curto filtrado, caso sem caminho, conversão das linhas `nodes`/`edges` do banco |
 | `src/tests/lib/share.test.ts` | Geração do texto de resultado e Web Share API |
+| `src/tests/lib/viewport.test.ts` | `fitCapped()`: limite de zoom ao enquadrar o tabuleiro |
 | `src/tests/lib/utils.test.ts` | Utilitário `cn()` — merge, dedup, condicionais |
+| `src/tests/components/*.test.tsx` | `TvSet` (estados do sinal, OSD, tarja), `VideoShowLogo`, `VsButton`, `ModalEndGame` |
 | `server/app.test.ts` | Rotas `/api/v1` (health, atores, novelas), cache, erros do TMDB, validação de entrada |
 
 Os testes não fazem chamadas reais: o `fetch` do TMDB é injetado como mock e o grafo é montado em memória com `setGraphElements()`.

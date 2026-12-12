@@ -11,7 +11,7 @@ vi.stubEnv("VITE_API_ENDPOINT", "http://localhost:8000");
 
 // Os mocks de DOM abaixo só valem no ambiente jsdom (testes do servidor rodam em node).
 if (typeof window !== "undefined") {
-  // Mock canvas context for FuzzyText and TvStaticBackground
+  // Mock canvas context for TvStaticBackground
   HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
     fillText: vi.fn(),
     measureText: vi.fn().mockReturnValue({
