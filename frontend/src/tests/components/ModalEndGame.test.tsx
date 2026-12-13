@@ -31,6 +31,16 @@ describe("ModalEndGame", () => {
     expect(screen.getByText("GRAU DE SEPARAÇÃO 2")).toBeInTheDocument();
   });
 
+  it("mostra a frase de desempenho conforme o grau", () => {
+    renderModal(result);
+    expect(screen.getByText("Conexão direta! 🎯")).toBeInTheDocument();
+  });
+
+  it("sem resultado não mostra frase de desempenho", () => {
+    renderModal(null);
+    expect(screen.queryByText("Conexão direta! 🎯")).not.toBeInTheDocument();
+  });
+
   it("oferece compartilhar só quando há caminho", () => {
     renderModal(result);
     expect(screen.getByRole("button", { name: "Compartilhar" })).toBeInTheDocument();
