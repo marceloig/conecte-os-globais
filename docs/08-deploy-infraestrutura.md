@@ -160,6 +160,8 @@ restrição por recurso, por isso usa `*`.
     { "Sid": "UploadSource", "Effect": "Allow", "Action": ["amplifygen3:CreateSourceUpload"], "Resource": "*" },
     { "Sid": "ReadEnvVars", "Effect": "Allow", "Action": ["amplifygen3:ListEnvironmentVariables"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
+    { "Sid": "ReadIntegrations", "Effect": "Allow", "Action": ["amplifygen3:ListIntegrationConnections"],
+      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:/integration-connections" },
     { "Sid": "DeployProduction", "Effect": "Allow",
       "Action": ["amplifygen3:CreateDeployment", "amplifygen3:ListAliases"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
