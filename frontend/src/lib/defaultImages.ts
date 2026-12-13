@@ -59,6 +59,15 @@ export function imageOrDefault(type: NodeType, img?: string | null): string {
   return url ? url : DEFAULT_IMAGES[type];
 }
 
+/**
+ * Modo CORS das imagens do tabuleiro: sem CORS. O tabuleiro (Cytoscape) e a conferência
+ * de `watchImage` PRECISAM usar o mesmo modo. Com modos diferentes, o navegador reaproveita
+ * a resposta sem `Access-Control-Allow-Origin` da requisição sem CORS e bloqueia a do
+ * Cytoscape, e o nó fica vazio. O jogo nunca lê os pixels do canvas, então não precisa
+ * de CORS. Valor "null" = Cytoscape não define `crossOrigin` na imagem.
+ */
+export const IMAGE_CROSSORIGIN = "null" as const;
+
 export function isDefaultImage(img: string | undefined): boolean {
   return img === DEFAULT_IMAGES.ator || img === DEFAULT_IMAGES.novela;
 }
@@ -69,6 +78,7 @@ export function isDefaultImage(img: string | undefined): boolean {
  */
 export function watchImage(img: string, onFail: () => void, timeoutMs = 15_000): void {
   if (isDefaultImage(img) || typeof Image === "undefined") return;
+  // sem `crossOrigin`: mesmo modo do Cytoscape (IMAGE_CROSSORIGIN = "null")
   const probe = new Image();
   let done = false;
   const fail = () => {

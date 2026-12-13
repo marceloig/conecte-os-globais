@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { DEFAULT_IMAGES, imageOrDefault, isDefaultImage, watchImage } from "@/lib/defaultImages";
+import { DEFAULT_IMAGES, IMAGE_CROSSORIGIN, imageOrDefault, isDefaultImage, watchImage } from "@/lib/defaultImages";
 import { nodeData } from "@/lib/boardNode";
 
 const decode = (uri: string) => decodeURIComponent(uri.replace(/^data:image\/svg\+xml;charset=utf-8,/, ""));
@@ -112,6 +112,22 @@ describe("watchImage", () => {
     watchImage("https://x/lenta.jpg", onFail, 1000);
     vi.advanceTimersByTime(1500);
     expect(onFail).toHaveBeenCalledTimes(1);
+  });
+
+  it("confere a imagem sem CORS, no mesmo modo do tabuleiro", () => {
+    // regressão: a conferência sem CORS e o Cytoscape com CORS faziam o navegador bloquear a foto
+    let crossOrigin: string | null | undefined = "não lido";
+    globalThis.Image = class {
+      crossOrigin: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        crossOrigin = this.crossOrigin;
+      }
+    } as unknown as typeof Image;
+    watchImage("https://image.tmdb.org/t/p/original/a.jpg", vi.fn());
+    expect(IMAGE_CROSSORIGIN).toBe("null");
+    expect(crossOrigin).toBeNull();
   });
 
   it("ignora as imagens padrão", () => {

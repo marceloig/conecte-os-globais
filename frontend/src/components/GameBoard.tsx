@@ -19,7 +19,7 @@ import { PlusIcon } from "@radix-ui/react-icons";
 import VsButton from "./VsButton";
 import { fitCapped } from "@/lib/viewport";
 import { nodeData } from "@/lib/boardNode";
-import { DEFAULT_IMAGES, watchImage } from "@/lib/defaultImages";
+import { DEFAULT_IMAGES, IMAGE_CROSSORIGIN, watchImage } from "@/lib/defaultImages";
 import axios from "axios";
 import { API_BASE } from "@/config/env";
 import {
@@ -173,7 +173,12 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
         {
           // `img` é a foto/pôster do TMDB ou a imagem padrão (lib/defaultImages)
           selector: "node[img]",
-          style: { "background-image": "data(img)" },
+          style: {
+            "background-image": "data(img)",
+            // mesmo modo de watchImage; ver IMAGE_CROSSORIGIN. O Cytoscape aceita "null"
+            // (getCachedImage), mas @types/cytoscape só tipa "anonymous" | "use-credentials".
+            "background-image-crossorigin": IMAGE_CROSSORIGIN as unknown as "anonymous",
+          },
         },
         {
           selector: 'node[type = "ator"]',
