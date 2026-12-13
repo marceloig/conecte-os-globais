@@ -6,6 +6,7 @@ import TvSet from './components/TvSet';
 import type { TvSignal } from './components/tvSignal';
 import VideoShowLogo from './components/VideoShowLogo';
 import VsButton from './components/VsButton';
+import LowerThird from './components/LowerThird';
 import { API_BASE } from "@/config/env";
 import { getRandomAtor, loadGraph, type ShortestPathResult } from "@/lib/graph";
 import axios from "axios";
@@ -102,17 +103,7 @@ function App() {
         ? graphStatus === 'loading' ? 'loading' : 'idle'
         : onAir;
 
-  const lowerThird = pair && (
-    <div className="lower-third" data-testid="lower-third">
-      <span className="lower-third__tag">HOJE</span>
-      <span className="lower-third__body">
-        {pair[0]}
-        <span className="lower-third__vs">×</span>
-        {pair[1]}
-        {" · clique num artista para ver as novelas, e numa novela para ver o elenco"}
-      </span>
-    </div>
-  );
+  const lowerThird = pair && <LowerThird pair={pair} />;
 
   return (
     <div className="vs-page">
