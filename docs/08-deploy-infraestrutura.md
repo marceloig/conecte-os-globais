@@ -111,9 +111,11 @@ código de terceiros com credenciais da AWS.
 
 Cada job de deploy usa o GitHub environment do ambiente (`preview` ou `production`), instala a AWS CLI v2 mais recente
 (a do runner pode não ter `amplifygen3`) e entra na AWS por **OIDC**, sem chaves de acesso
-guardadas no GitHub. O build roda no próprio job (`var download`, build e
-`deploy --prebuilt`); o deploy envia também `frontend/migrations/` e o Amplify injeta os
-segredos do ambiente em runtime.
+guardadas no GitHub. O build roda no Amplify (`aws amplifygen3 deploy` sem `--prebuilt`),
+que injeta as variáveis do ambiente, inclusive `AMPLIFY_BACKEND_URL` e
+`AMPLIFY_BACKEND_PUBLISHABLE_KEY`, e aplica as migrations de `frontend/migrations/` no banco.
+Não use `--prebuilt`: o `var download` não traz essas duas variáveis, e o front sai sem backend
+("Backend não configurado").
 
 ### Configuração
 
@@ -158,10 +160,6 @@ restrição por recurso, por isso usa `*`.
     { "Sid": "ReadApp", "Effect": "Allow", "Action": ["amplifygen3:GetApp"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais" },
     { "Sid": "UploadSource", "Effect": "Allow", "Action": ["amplifygen3:CreateSourceUpload"], "Resource": "*" },
-    { "Sid": "ReadEnvVars", "Effect": "Allow", "Action": ["amplifygen3:ListEnvironmentVariables"],
-      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
-    { "Sid": "ReadIntegrations", "Effect": "Allow", "Action": ["amplifygen3:ListIntegrationConnections"],
-      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:/integration-connections" },
     { "Sid": "DeployProduction", "Effect": "Allow",
       "Action": ["amplifygen3:CreateDeployment", "amplifygen3:ListAliases"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
@@ -175,7 +173,7 @@ restrição por recurso, por isso usa `*`.
 }
 ```
 
-A role de produção **não** pode publicar em `preview` (nem a de preview em `production`), apagar o app, alterar variáveis/segredos (só lista, para o `var download`) nem
+A role de produção **não** pode publicar em `preview` (nem a de preview em `production`), apagar o app, mexer em variáveis/segredos nem
 ler dados do banco (`amplifygen3:Connect`). Se uma versão nova da CLI passar a chamar outra
 ação, o job falha com `AccessDenied` nomeando a ação: acrescente-a na política.
 
