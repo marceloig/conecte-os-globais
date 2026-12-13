@@ -202,7 +202,9 @@ Quando o TMDB não tem foto ou pôster, a busca em `/api/v1` falha, ou a imagem 
 
 São SVGs embutidos como data URI, sem arquivo extra. `nodeData()` (`lib/boardNode.ts`)
 sempre preenche `img` com `imageOrDefault()`, e `watchImage()` troca pela padrão uma URL
-do TMDB que não carregue. O SVG declara `width`/`height`: sem isso o navegador o trata como
+do TMDB que não carregue. O tabuleiro e essa conferência baixam as imagens no mesmo modo,
+sem CORS (`IMAGE_CROSSORIGIN = "null"`, usado em `background-image-crossorigin`): com modos
+diferentes o navegador bloqueia a foto do tabuleiro e o nó fica vazio. O SVG declara `width`/`height`: sem isso o navegador o trata como
 300×150 e o Cytoscape corta a imagem fora do centro. Desenho próprio; a estrela usa o
 traçado do ícone `star` do Lucide (ISC). Logos e marcas da Globo não são usados.
 
