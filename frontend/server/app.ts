@@ -49,14 +49,14 @@ export function createApp(opts: AppOptions = {}) {
   app.get("/atores/:name", async (c) => {
     const name = c.req.param("name");
     if (!name || name.length > MAX_NAME_LENGTH) return c.json({ detail: "Nome inválido" }, 400);
-    const img = await cachedImage(`ator:${name}`, async () => imageUrl((await tmdb.searchPerson(name))?.profile_path));
+    const img = await cachedImage(`ator:${name}`, async () => imageUrl((await tmdb.searchPerson(name))?.profile_path, "profile"));
     return c.json({ id: name, name, img });
   });
 
   app.get("/novelas/:name", async (c) => {
     const name = c.req.param("name");
     if (!name || name.length > MAX_NAME_LENGTH) return c.json({ detail: "Nome inválido" }, 400);
-    const img = await cachedImage(`novela:${name}`, async () => imageUrl((await tmdb.searchTvShow(name))?.poster_path));
+    const img = await cachedImage(`novela:${name}`, async () => imageUrl((await tmdb.searchTvShow(name))?.poster_path, "poster"));
     return c.json({ id: name, name, img });
   });
 

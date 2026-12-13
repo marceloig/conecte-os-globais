@@ -59,6 +59,9 @@ Detalhes e códigos de erro em [07 - API Reference](./07-api-reference.md).
 - Timeout de 30 s (`AbortSignal.timeout`).
 - Erros viram `TMDBError` com status HTTP: `401` (token inválido), `404`, `504` (timeout),
   `502` (outro erro do TMDB ou falha de rede), `500` (token ausente).
+- Imagens no tamanho `w185` (`IMAGE_SIZE` em `tmdb.ts`), não no original: o nó do tabuleiro
+  tem 72 px e precisa de ~190 px numa tela 2× com o zoom de enquadramento. Cada imagem cai
+  de 70–550 KB para 16–25 KB. Perfis só têm `w45`, `w185`, `h632` e `original`.
 - Sem imagem no TMDB, `img` é `""` (o FastAPI antigo devolvia a URL com `None`).
 - `fetch` é injetável (`new TMDBClient({ fetchImpl })`), o que permite testar sem rede.
 

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
 import { createApp } from "./app.js";
-import { TMDBClient } from "./tmdb.js";
+import { TMDBClient, imageUrl, IMAGE_SIZE } from "./tmdb.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -24,7 +24,7 @@ describe("API /api/v1", () => {
     expect(await res.json()).toEqual({
       id: "Aisha Jambo",
       name: "Aisha Jambo",
-      img: "https://image.tmdb.org/t/p/original/a.jpg",
+      img: "https://image.tmdb.org/t/p/w185/a.jpg",
     });
     const url = new URL((f.mock.calls[0] as unknown as [URL])[0]);
     expect(url.pathname).toBe("/3/search/person");
@@ -42,7 +42,7 @@ describe("API /api/v1", () => {
       }),
     );
     const res = await appWith(f as unknown as typeof fetch).request("/api/v1/novelas/Cama%20de%20Gato");
-    expect((await res.json()).img).toBe("https://image.tmdb.org/t/p/original/br.jpg");
+    expect((await res.json()).img).toBe("https://image.tmdb.org/t/p/w185/br.jpg");
   });
 
   it("sem resultado devolve img vazia (não a string 'None')", async () => {
@@ -73,5 +73,19 @@ describe("API /api/v1", () => {
   it("rejeita nome longo demais", async () => {
     const res = await appWith(vi.fn() as unknown as typeof fetch).request(`/api/v1/atores/${"a".repeat(201)}`);
     expect(res.status).toBe(400);
+  });
+});
+
+describe("imageUrl", () => {
+  it("pede ao TMDB o tamanho do tipo, não o original", () => {
+    expect(imageUrl("/p.jpg", "profile")).toBe(`https://image.tmdb.org/t/p/${IMAGE_SIZE.profile}/p.jpg`);
+    expect(imageUrl("/q.jpg", "poster")).toBe(`https://image.tmdb.org/t/p/${IMAGE_SIZE.poster}/q.jpg`);
+    expect(imageUrl("/q.jpg", "poster")).not.toContain("/original/");
+  });
+
+  it("sem caminho devolve vazio (o tabuleiro usa a imagem padrão)", () => {
+    expect(imageUrl(null, "profile")).toBe("");
+    expect(imageUrl(undefined, "poster")).toBe("");
+    expect(imageUrl("", "poster")).toBe("");
   });
 });
