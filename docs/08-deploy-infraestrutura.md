@@ -158,6 +158,8 @@ restrição por recurso, por isso usa `*`.
     { "Sid": "ReadApp", "Effect": "Allow", "Action": ["amplifygen3:GetApp"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais" },
     { "Sid": "UploadSource", "Effect": "Allow", "Action": ["amplifygen3:CreateSourceUpload"], "Resource": "*" },
+    { "Sid": "ReadEnvVars", "Effect": "Allow", "Action": ["amplifygen3:ListEnvironmentVariables"],
+      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
     { "Sid": "DeployProduction", "Effect": "Allow",
       "Action": ["amplifygen3:CreateDeployment", "amplifygen3:ListAliases"],
       "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
@@ -171,7 +173,7 @@ restrição por recurso, por isso usa `*`.
 }
 ```
 
-A role de produção **não** pode publicar em `preview` (nem a de preview em `production`), apagar o app, mexer em variáveis/segredos nem
+A role de produção **não** pode publicar em `preview` (nem a de preview em `production`), apagar o app, alterar variáveis/segredos (só lista, para o `var download`) nem
 ler dados do banco (`amplifygen3:Connect`). Se uma versão nova da CLI passar a chamar outra
 ação, o job falha com `AccessDenied` nomeando a ação: acrescente-a na política.
 
