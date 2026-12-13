@@ -1,15 +1,15 @@
 # 08 — Deploy e Infraestrutura
 
 O app roda no **AWS Amplify Gen 3** como um único app, `conecte-os-globais`, na conta
-`349421152267`, região `us-east-2`. Um `aws amplifygen3 deploy` publica de uma vez o site,
+`<ACCOUNT_ID>`, região `us-east-2`. Um `aws amplifygen3 deploy` publica de uma vez o site,
 o servidor Node e as migrations do banco.
 
 ## Ambientes
 
 | Ambiente | URL | Deploy |
 |---|---|---|
-| `preview` | https://preview-wbaj--conecte-os-globais.amplify.app | `aws amplifygen3 deploy` (padrão) |
-| `production` | https://conecte-os-globais.amplify.app | GitHub Actions no push da `main`, ou `aws amplifygen3 deploy -e production` |
+| `preview` | https://<id-do-preview>--conecte-os-globais.amplify.app | GitHub Actions em cada pull request, ou `aws amplifygen3 deploy` (padrão) |
+| `production` | https://conecte-os-globais.amplify.app | GitHub Actions no merge para a `main`, ou `aws amplifygen3 deploy -e production` |
 
 Cada ambiente tem o **próprio banco** (branch do backend) e os próprios segredos. Cada
 deployment também tem uma URL única (`https://<id>--conecte-os-globais.amplify.app`).
@@ -100,25 +100,38 @@ Workflow: `.github/workflows/main.yml`.
 
 | Evento | Jobs |
 |---|---|
-| Pull request para a `main` | `test`: `npm ci`, `npm test`, `npm run build` em `frontend/` |
-| Push na `main` | `test` e, se passar, `deploy`: `aws amplifygen3 deploy -e production --app conecte-os-globais` |
+| Pull request para a `main` | `test` (`npm ci`, `npm test`, `npm run build` em `frontend/`) e, se passar, `deploy-preview`: `aws amplifygen3 deploy -e preview --app conecte-os-globais` |
+| Push na `main` (merge do PR) | `test` e, se passar, `deploy-production`: `aws amplifygen3 deploy -e production --app conecte-os-globais` |
 
-O job `deploy` usa o GitHub environment `production`, instala a AWS CLI v2 mais recente
+Só o merge publica em produção. Um PR publica no `preview`, que é **um ambiente só para
+todos os PRs**: os deploys rodam um por vez e o último PR publicado é o que fica no ar
+(inclusive as migrations dele, aplicadas no banco do preview). A URL aparece no PR, no
+environment `preview`, e no resumo do job. PRs de fork não publicam, porque rodariam
+código de terceiros com credenciais da AWS.
+
+Cada job de deploy usa o GitHub environment do ambiente (`preview` ou `production`), instala a AWS CLI v2 mais recente
 (a do runner pode não ter `amplifygen3`) e entra na AWS por **OIDC**, sem chaves de acesso
-guardadas no GitHub. O build roda no Amplify, que injeta as variáveis e os segredos do
-ambiente.
+guardadas no GitHub. O build roda no Amplify (`aws amplifygen3 deploy` sem `--prebuilt`),
+que injeta as variáveis do ambiente, inclusive `AMPLIFY_BACKEND_URL` e
+`AMPLIFY_BACKEND_PUBLISHABLE_KEY`, e aplica as migrations de `frontend/migrations/` no banco.
+Não use `--prebuilt`: o `var download` não traz essas duas variáveis, e o front sai sem backend
+("Backend não configurado").
 
 ### Configuração
 
-Já criados na conta `349421152267`:
+Já criados na conta `<ACCOUNT_ID>`:
 
 | Recurso | Valor |
 |---|---|
-| Provedor OIDC | `arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com` (audience `sts.amazonaws.com`) |
-| Role | `arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy` (sessão de 1 h) |
-| Política inline | `amplifygen3-deploy-production` |
+| Provedor OIDC | `arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com` (audience `sts.amazonaws.com`) |
+| Role de produção | `arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-deploy` (sessão de 1 h), política inline `amplifygen3-deploy-production` |
+| Role de preview | `arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-preview` (sessão de 1 h), política inline `amplifygen3-deploy-preview` |
 
-**Trust policy**: só o environment `production` deste repositório assume a role.
+Uma role por ambiente: a do preview, que roda o código de qualquer PR, não consegue
+publicar em produção. As duas são iguais, trocando `production` por `preview` na trust
+policy e nos ARNs da política.
+
+**Trust policy** (produção): só o environment `production` deste repositório assume a role.
 
 ```json
 {
@@ -126,7 +139,7 @@ Já criados na conta `349421152267`:
   "Statement": [{
     "Sid": "GitHubActionsProductionEnvironment",
     "Effect": "Allow",
-    "Principal": { "Federated": "arn:aws:iam::349421152267:oidc-provider/token.actions.githubusercontent.com" },
+    "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": { "StringEquals": {
       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
@@ -136,7 +149,7 @@ Já criados na conta `349421152267`:
 }
 ```
 
-**Permissões**: exatamente as chamadas que um `deploy -e production` faz (levantadas no
+**Permissões** (produção): exatamente as chamadas que um `deploy -e production` faz (levantadas no
 CloudTrail), limitadas ao app e ao ambiente `production`. `CreateSourceUpload` não aceita
 restrição por recurso, por isso usa `*`.
 
@@ -145,30 +158,31 @@ restrição por recurso, por isso usa `*`.
   "Version": "2012-10-17",
   "Statement": [
     { "Sid": "ReadApp", "Effect": "Allow", "Action": ["amplifygen3:GetApp"],
-      "Resource": "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais" },
+      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais" },
     { "Sid": "UploadSource", "Effect": "Allow", "Action": ["amplifygen3:CreateSourceUpload"], "Resource": "*" },
     { "Sid": "DeployProduction", "Effect": "Allow",
       "Action": ["amplifygen3:CreateDeployment", "amplifygen3:ListAliases"],
-      "Resource": "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production" },
+      "Resource": "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production" },
     { "Sid": "WatchProductionDeployment", "Effect": "Allow",
       "Action": ["amplifygen3:GetDeployment", "amplifygen3:GetAlias"],
       "Resource": [
-        "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production/deployment/*",
-        "arn:aws:amplifygen3:us-east-2:349421152267:app/conecte-os-globais/environment/production/alias/*"
+        "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production/deployment/*",
+        "arn:aws:amplifygen3:us-east-2:<ACCOUNT_ID>:app/conecte-os-globais/environment/production/alias/*"
       ] }
   ]
 }
 ```
 
-A role **não** pode publicar em `preview`, apagar o app, mexer em variáveis/segredos nem
+A role de produção **não** pode publicar em `preview` (nem a de preview em `production`), apagar o app, mexer em variáveis/segredos nem
 ler dados do banco (`amplifygen3:Connect`). Se uma versão nova da CLI passar a chamar outra
 ação, o job falha com `AccessDenied` nomeando a ação: acrescente-a na política.
 
 **No GitHub** (uma vez):
 
-1. Settings → Environments → criar `production` (opcional: exigir aprovação manual).
-2. Settings → Secrets and variables → Actions → *Variables* →
-   `AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy`.
+1. Settings → Environments → criar `production` (opcional: exigir aprovação manual) e `preview`.
+2. Em cada environment, a variável `AWS_DEPLOY_ROLE_ARN` com a role dele:
+   - `production`: `arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-deploy`
+   - `preview`: `arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-preview`
 
 Alternativa sem workflow: conectar o repositório ao app
 (`aws amplifygen3 app edit --git https://github.com/marceloig/conecte-os-globais --git-branch main`),

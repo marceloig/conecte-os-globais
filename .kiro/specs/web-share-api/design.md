@@ -46,7 +46,7 @@ export interface GameNode {
   type: "ator" | "novela";
 }
 
-export const GAME_URL = "https://conecteosglobais.igormarcelo.dev.br/";
+export const GAME_URL = "https://conecte-os-globais.amplify.app/";
 
 export function generateSummaryText(nodes: GameNode[]): string;
 

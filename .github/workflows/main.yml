@@ -1,16 +1,20 @@
 # CI/CD do Conecte os Globais no AWS Amplify Gen 3.
 #
-# - Pull request para a main: testes + build (gate).
-# - Push na main: testes + build e, se passarem, `aws amplifygen3 deploy -e production`
-#   (o build roda no Amplify, que também aplica as migrations novas no Postgres do backend).
+# - Pull request para a main: testes + build e, se passarem, deploy no ambiente `preview`
+#   (`aws amplifygen3 deploy -e preview`). PRs de fork não publicam.
+# - Push na main (merge do PR): testes + build e, se passarem, deploy em `production`.
+#   Só o merge publica em produção; um PR nunca chega lá.
+# O build roda no Amplify, que também aplica as migrations novas no Postgres do ambiente.
 #
-# AWS (conta 349421152267): provedor OIDC do GitHub e a role
-#   arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy
-# já existem; trust restrita a repo:marceloig/conecte-os-globais:environment:production.
-# Detalhes e política em docs/08-deploy-infraestrutura.md.
+# AWS (conta <ACCOUNT_ID>), provedor OIDC do GitHub e uma role por ambiente:
+#   preview:    arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-preview
+#               trust restrita a repo:marceloig/conecte-os-globais:environment:preview
+#   production: arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-deploy
+#               trust restrita a repo:marceloig/conecte-os-globais:environment:production
+# Cada role só publica no próprio ambiente. Detalhes e políticas em docs/08-deploy-infraestrutura.md.
 #
-# GitHub (uma vez): environment "production" e a variável de Actions
-#   AWS_DEPLOY_ROLE_ARN = arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy
+# GitHub (uma vez): environments "preview" e "production", cada um com a variável
+#   AWS_DEPLOY_ROLE_ARN apontando para a role do ambiente.
 # Segredos do app (TMDB_API_TOKEN) ficam no Amplify, não no GitHub.
 name: CI/CD Amplify Gen 3
 
@@ -29,6 +33,7 @@ concurrency:
 
 env:
   AWS_REGION: us-east-2   # região onde o app conecte-os-globais foi criado
+  AMPLIFY_APP: conecte-os-globais
 
 jobs:
   test:
@@ -39,18 +44,63 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-
       - run: npm ci
       - run: npm test
       - run: npm run build
 
-  deploy:
+  deploy-preview:
+    name: Deploy em preview
+    needs: test
+    # Só PRs de branches deste repositório: PR de fork roda código de terceiros.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04-arm
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    # Um ambiente preview para todos os PRs: um deploy por vez, o último PR publicado vence.
+    concurrency:
+      group: amplify-environment-preview
+      cancel-in-progress: false
+    permissions:
+      id-token: write   # token OIDC para assumir a role na AWS
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      # A AWS CLI pré-instalada no runner pode não ter `amplifygen3`: instala a mais recente,
+      # fora do checkout (o deploy envia a pasta frontend/).
+      - name: Instalar AWS CLI v2 (mais recente)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip
+          unzip -q awscliv2.zip && sudo ./aws/install --update
+          aws --version
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: github-amplify-preview
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Deploy
+        id: deploy
+        env:
+          AWS_AMPLIFY_TELEMETRY: "0"
+        run: |
+          aws amplifygen3 deploy -e preview --app "$AMPLIFY_APP" | tee "$RUNNER_TEMP/deploy.out"
+          # URL lida da saída da CLI (nunca montada à mão).
+          url=$(grep -Eo 'https://[^" ]*\.amplify\.app' "$RUNNER_TEMP/deploy.out" | grep -v '\.backend\.' | head -1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-production:
     name: Deploy em produção
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -64,23 +114,18 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-
-      # A AWS CLI pré-instalada no runner pode não ter `amplifygen3`: instala a mais recente,
-      # fora do checkout (o deploy envia a pasta frontend/).
       - name: Instalar AWS CLI v2 (mais recente)
         working-directory: ${{ runner.temp }}
         run: |
           curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip
           unzip -q awscliv2.zip && sudo ./aws/install --update
           aws --version
-
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: github-amplify-deploy
           aws-region: ${{ env.AWS_REGION }}
-
       - name: Deploy
         env:
           AWS_AMPLIFY_TELEMETRY: "0"
-        run: aws amplifygen3 deploy -e production --app conecte-os-globais
+        run: aws amplifygen3 deploy -e production --app "$AMPLIFY_APP"

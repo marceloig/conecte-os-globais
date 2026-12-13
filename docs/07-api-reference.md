@@ -13,7 +13,7 @@ sobre o grafo carregado e **não** têm endpoint.
 | Ambiente | `/api/v1` | Data API |
 |---|---|---|
 | Local | `http://127.0.0.1:8000/api/v1` (ou `/api/v1` via proxy do Vite) | `http://localhost:3001/rest` |
-| `preview` | `https://preview-wbaj--conecte-os-globais.amplify.app/api/v1` | URL em `AMPLIFY_BACKEND_URL` do ambiente |
+| `preview` | `https://<id-do-preview>--conecte-os-globais.amplify.app/api/v1` | URL em `AMPLIFY_BACKEND_URL` do ambiente |
 | `production` | `https://conecte-os-globais.amplify.app/api/v1` | `https://conecte-os-globais.backend.amplify.app/rest` |
 
 ---

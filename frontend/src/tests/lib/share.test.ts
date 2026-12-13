@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as fc from "fast-check";
 import {
   generateSummaryText,
+  generateShareMessage,
+  getPerformancePhrase,
+  INVITE_TEXT,
   buildShareText,
   isWebShareSupported,
   shareResult,
@@ -38,7 +41,7 @@ function escapeRegex(s: string): string {
 // ---------------------------------------------------------------------------
 
 describe("generateSummaryText", () => {
-  it('uses singular "passo" when path has exactly 3 nodes (1 step)', () => {
+  it('uses plural "passos" when path has exactly 3 nodes (grau 2)', () => {
     const nodes: GameNode[] = [
       { name: "Fernanda Montenegro", type: "ator" },
       { name: "Avenida Brasil", type: "novela" },
@@ -48,7 +51,7 @@ describe("generateSummaryText", () => {
     const result = generateSummaryText(nodes);
 
     expect(result).toBe(
-      "Conectei Fernanda Montenegro ao Cauã Reymond em 1 passo: Fernanda Montenegro → Avenida Brasil → Cauã Reymond"
+      "Conectei Fernanda Montenegro ao Cauã Reymond em 2 passos: Fernanda Montenegro → Avenida Brasil → Cauã Reymond"
     );
   });
 
@@ -64,7 +67,7 @@ describe("generateSummaryText", () => {
     const result = generateSummaryText(nodes);
 
     expect(result).toBe(
-      "Conectei Ator A ao Ator C em 2 passos: Ator A → Novela X → Ator B → Novela Y → Ator C"
+      "Conectei Ator A ao Ator C em 4 passos: Ator A → Novela X → Ator B → Novela Y → Ator C"
     );
   });
 
@@ -82,7 +85,7 @@ describe("generateSummaryText", () => {
     const result = generateSummaryText(nodes);
 
     expect(result).toBe(
-      "Conectei A1 ao A4 em 3 passos: A1 → N1 → A2 → N2 → A3 → N3 → A4"
+      "Conectei A1 ao A4 em 6 passos: A1 → N1 → A2 → N2 → A3 → N3 → A4"
     );
   });
 
@@ -122,7 +125,7 @@ describe("buildShareText", () => {
 
     const result = buildShareText(summary, url);
 
-    expect(result).toBe(`${summary}\n${url}`);
+    expect(result).toBe(`${summary}\n\n${url}`);
   });
 
   it("concatenates correctly with real game data", () => {
@@ -132,8 +135,8 @@ describe("buildShareText", () => {
 
     const result = buildShareText(summary, url);
 
-    expect(result).toBe(`${summary}\n${url}`);
-    const parts = result.split("\n");
+    expect(result).toBe(`${summary}\n\n${url}`);
+    const parts = result.split("\n\n");
     expect(parts).toHaveLength(2);
     expect(parts[0]).toBe(summary);
     expect(parts[1]).toBe(url);
@@ -331,7 +334,7 @@ describe("Property 1: generateSummaryText preserves path information", () => {
     fc.assert(
       fc.property(validGamePathArb, (nodes) => {
         const result = generateSummaryText(nodes);
-        const steps = (nodes.length - 1) / 2;
+        const steps = nodes.length - 1;
 
         // 1. Contains all node names in the correct order separated by " → "
         const expectedPath = nodes.map((n) => n.name).join(" → ");
@@ -341,12 +344,7 @@ describe("Property 1: generateSummaryText preserves path information", () => {
         expect(result).toContain(`em ${steps} `);
 
         // 3. Uses singular/plural correctly
-        if (steps === 1) {
-          expect(result).toContain("1 passo:");
-          expect(result).not.toContain("1 passos");
-        } else {
-          expect(result).toContain(`${steps} passos:`);
-        }
+        expect(result).toContain(`${steps} passos:`);
 
         // 4. Starts with first actor and references last actor
         expect(result).toMatch(
@@ -384,7 +382,7 @@ describe("Property 2: buildShareText round-trip (composição/decomposição)", 
     fc.assert(
       fc.property(summaryTextArb, urlArb, (summaryText, url) => {
         const result = buildShareText(summaryText, url);
-        const parts = result.split("\n");
+        const parts = result.split("\n\n");
 
         // Exactly two parts
         expect(parts).toHaveLength(2);
@@ -395,5 +393,30 @@ describe("Property 2: buildShareText round-trip (composição/decomposição)", 
       }),
       { numRuns: 100 }
     );
+  });
+});
+
+describe("generateShareMessage", () => {
+  const path = (n: number): GameNode[] =>
+    Array.from({ length: n }, (_, i) => ({
+      name: `N${i}`,
+      type: i % 2 === 0 ? "ator" : "novela",
+    })) as GameNode[];
+
+  it("starts with the performance phrase and ends with the invite", () => {
+    const nodes = path(5);
+    const msg = generateShareMessage(nodes);
+    expect(msg.startsWith(`${getPerformancePhrase(4)}\n\nConectei`)).toBe(true);
+    expect(msg.endsWith(`\n\n${INVITE_TEXT}`)).toBe(true);
+  });
+
+  it("step count equals the game's grau de separação (15 nodes => 14)", () => {
+    expect(generateShareMessage(path(15))).toContain("em 14 passos:");
+  });
+
+  it("picks the phrase by steps", () => {
+    expect(getPerformancePhrase(2)).toBe("Conexão direta! 🎯");
+    expect(getPerformancePhrase(4)).toBe("Nada mal! Dá pra fazer melhor?");
+    expect(getPerformancePhrase(14)).toBe("Foi o caminho mais longo, mas chegou lá 😅");
   });
 });

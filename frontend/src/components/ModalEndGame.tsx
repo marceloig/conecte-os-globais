@@ -1,6 +1,6 @@
 import { Dialog, Flex, Text } from '@radix-ui/themes';
 import { memo, useState, useCallback } from 'react';
-import { shareResult, type GameNode } from '../lib/share';
+import { getPerformancePhrase, shareResult, type GameNode } from '../lib/share';
 import type { ShortestPathResult } from '@/lib/graph';
 import VsButton from './VsButton';
 
@@ -44,6 +44,11 @@ function ModalEndGame({ open = false, onOpenChange, result }: ModalProps) {
                 <Dialog.Description className="vs-card__subtitle" align="center">
                     VOCÊ CONECTOU OS GLOBAIS
                 </Dialog.Description>
+                {result?.found === true && nodes.length >= 3 && (
+                    <Text as="p" align="center" mt="3" className="vs-performance">
+                        {getPerformancePhrase(nodes.length - 1)}
+                    </Text>
+                )}
                 <Flex direction="column" gap="4" mt="4">
                     <Flex wrap="wrap" align="center" justify="center" gap="2" style={{ rowGap: 10 }}>
                         {nodes.map((n, i) => (

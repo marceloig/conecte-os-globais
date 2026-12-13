@@ -3,7 +3,7 @@ export interface GameNode {
   type: "ator" | "novela";
 }
 
-export const GAME_URL = "https://conecteosglobais.igormarcelo.dev.br/";
+export const GAME_URL = "https://conecte-os-globais.amplify.app/";
 
 /**
  * Gera o texto de resumo do resultado do jogo.
@@ -14,19 +14,38 @@ export const GAME_URL = "https://conecteosglobais.igormarcelo.dev.br/";
 export function generateSummaryText(nodes: GameNode[]): string {
   const firstActor = nodes[0].name;
   const lastActor = nodes[nodes.length - 1].name;
-  const steps = (nodes.length - 1) / 2;
+  // Mesmo valor do "Grau de separação" exibido no fim do jogo (arestas do caminho).
+  const steps = nodes.length - 1;
   const stepWord = steps === 1 ? "passo" : "passos";
   const path = nodes.map((node) => node.name).join(" → ");
 
   return `Conectei ${firstActor} ao ${lastActor} em ${steps} ${stepWord}: ${path}`;
 }
 
+export const INVITE_TEXT = "Marca um amigo noveleiro pra jogar junto!";
+
+/**
+ * Frase de desempenho conforme o grau de separação (nº de passos).
+ */
+export function getPerformancePhrase(steps: number): string {
+  if (steps <= 2) return "Conexão direta! 🎯";
+  if (steps <= 6) return "Nada mal! Dá pra fazer melhor?";
+  return "Foi o caminho mais longo, mas chegou lá 😅";
+}
+
+/**
+ * Mensagem completa: frase de desempenho + resumo + convite.
+ */
+export function generateShareMessage(nodes: GameNode[]): string {
+  return `${getPerformancePhrase(nodes.length - 1)}\n\n${generateSummaryText(nodes)}\n\n${INVITE_TEXT}`;
+}
+
 /**
  * Função pura que concatena o texto de resumo e a URL no formato:
- * "{summaryText}\n{url}"
+ * "{summaryText}\n\n{url}"
  */
 export function buildShareText(summaryText: string, url: string): string {
-  return `${summaryText}\n${url}`;
+  return `${summaryText}\n\n${url}`;
 }
 
 /**
@@ -61,7 +80,7 @@ export type ShareResultOutcome =
 export async function shareResult(
   nodes: GameNode[],
 ): Promise<ShareResultOutcome> {
-  const summaryText = generateSummaryText(nodes);
+  const summaryText = generateShareMessage(nodes);
 
   if (isWebShareSupported()) {
     try {
