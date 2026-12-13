@@ -93,7 +93,7 @@ aws amplifygen3 deploy -e production       # produção
 Detalhes em [docs/08-deploy-infraestrutura.md](./docs/08-deploy-infraestrutura.md).
 ## 🎮 Como Jogar
 
-1. **Iniciar Jogo**: Clique em "Novo jogo" para sortear dois atores aleatórios.
+1. **Iniciar Jogo**: Clique em "Novo jogo" para sortear dois atores (os mais populares no TMDB têm mais chance).
 2. **Adicionar Conexões**: Clique num nó para ver suas novelas/atores e adicione os que conectam o caminho.
 3. **Completar Caminho**: Continue adicionando nós até conectar os dois atores iniciais.
 4. **Verificar Resultado**: O caminho é verificado automaticamente a cada nó adicionado (no navegador).

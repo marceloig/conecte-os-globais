@@ -12,12 +12,12 @@
  *    e evita uma ida ao backend a cada jogada.
  *
  * Esta camada expõe os 4 métodos do repositório antigo, com a MESMA semântica:
- *   - getRandomAtor()                         ~ get_random_atores (ORDER BY rand() LIMIT 1)
- *   - listNovelasByAtor(name)                 ~ list_novelas_by_ator (ordenado por nome)
- *   - listAtoresByNovela(name)                ~ list_atores_by_novela (ordenado por nome)
+ *   - getRandomAtor()                         sorteio com peso pela popularidade do TMDB
+ *   - listNovelasByAtor(name)                 da mais popular à menos popular
+ *   - listAtoresByNovela(name)                do mais popular ao menos popular
  *   - findFilterShortestPath(initial, played) ~ find_filter_shortest_path (shortestPath + WHERE ALL)
  */
-import cytoscape, { type Core, type ElementsDefinition } from "cytoscape";
+import cytoscape, { type Core, type ElementsDefinition, type NodeSingular } from "cytoscape";
 import { getBackend } from "@/lib/backend";
 
 export type NodeType = "ator" | "novela";
@@ -26,6 +26,8 @@ export interface GraphNodeData {
   id: string;
   label: string;
   type: NodeType;
+  /** popularidade do TMDB (scripts/build-popularity.mjs); null quando o TMDB não achou */
+  popularity: number | null;
 }
 
 export interface PlayedNode {
@@ -47,6 +49,7 @@ export interface NodeRow {
   id: string;
   label: "Ator" | "Novela";
   name: string;
+  popularity?: number | null;
 }
 
 /** Linha da tabela `edges` (Data API). */
@@ -66,7 +69,12 @@ export function rowsToElements(nodes: NodeRow[], edges: EdgeRow[]): ElementsDefi
   const nodeEls = nodes.map((n) => {
     idToName.set(n.id, n.name);
     return {
-      data: { id: n.name, label: n.name, type: (n.label === "Ator" ? "ator" : "novela") as NodeType },
+      data: {
+        id: n.name,
+        label: n.name,
+        type: (n.label === "Ator" ? "ator" : "novela") as NodeType,
+        popularity: n.popularity ?? null,
+      } satisfies GraphNodeData,
     };
   });
   const edgeEls: ElementsDefinition["edges"] = [];
@@ -136,7 +144,7 @@ export function loadGraph(): Promise<void> {
   if (!loading) {
     loading = (async () => {
       const [nodes, edges] = await Promise.all([
-        fetchAll<NodeRow>("nodes", "id,label,name"),
+        fetchAll<NodeRow>("nodes", "id,label,name,popularity"),
         fetchAll<EdgeRow>("edges", "id,source_id,target_id,personagem"),
       ]);
       setGraphElements(rowsToElements(nodes, edges));
@@ -147,31 +155,64 @@ export function loadGraph(): Promise<void> {
   return loading;
 }
 
-/** Sorteia um ator aleatório (equivalente a ORDER BY rand() LIMIT 1). */
-export function getRandomAtor(): string {
+/**
+ * Peso de cada ator no sorteio inicial: popularidade do TMDB ao quadrado, para os mais
+ * populares saírem bem mais vezes (com o valor cru, os 200 primeiros sairiam em ~13% dos
+ * sorteios; ao quadrado, em ~30%). Quem não tem nota no TMDB entra com o piso.
+ */
+export const DRAW_EXPONENT = 2;
+export const MIN_DRAW_POPULARITY = 0.1;
+
+export function drawWeight(popularity: number | null | undefined): number {
+  return Math.max(popularity ?? 0, MIN_DRAW_POPULARITY) ** DRAW_EXPONENT;
+}
+
+/** Sorteia um ator, com chance maior para os mais populares. `random` existe para os testes. */
+export function getRandomAtor(random: () => number = Math.random): string {
   const atores = getFullGraph().nodes('[type = "ator"]');
-  const idx = Math.floor(Math.random() * atores.length);
-  return atores[idx].data("label");
+  const weights = atores.map((n) => drawWeight(n.data("popularity")));
+  let target = random() * weights.reduce((sum, w) => sum + w, 0);
+  for (let i = 0; i < atores.length; i++) {
+    target -= weights[i];
+    if (target < 0) return atores[i].data("label");
+  }
+  return atores[atores.length - 1].data("label");
 }
 
-/** Novelas em que um ator atuou, ordenadas por nome. */
+/**
+ * Ordem das listas do jogo: popularidade do TMDB (maior primeiro, sem nota por último);
+ * empate pelo nº de vizinhos no grafo (quem fez mais novelas, novela com mais artistas);
+ * depois pelo nome.
+ */
+function byPopularity(a: NodeSingular, b: NodeSingular): number {
+  const pa: number = a.data("popularity") ?? -1;
+  const pb: number = b.data("popularity") ?? -1;
+  if (pa !== pb) return pb - pa;
+  const da = a.degree(false);
+  const db = b.degree(false);
+  if (da !== db) return db - da;
+  return (a.data("label") as string).localeCompare(b.data("label") as string, "pt-BR");
+}
+
+function neighborsByPopularity(name: string, type: NodeType): string[] {
+  const node = getFullGraph().getElementById(name);
+  if (node.empty()) return [];
+  const labels = node
+    .neighborhood(`node[type = "${type}"]`)
+    .nodes()
+    .sort(byPopularity)
+    .map((n) => n.data("label") as string);
+  return Array.from(new Set(labels));
+}
+
+/** Novelas em que um ator atuou, da mais popular à menos popular. */
 export function listNovelasByAtor(ator: string): string[] {
-  const node = getFullGraph().getElementById(ator);
-  if (node.empty()) return [];
-  const novelas = node
-    .neighborhood('node[type = "novela"]')
-    .map((n) => n.data("label") as string);
-  return Array.from(new Set(novelas)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return neighborsByPopularity(ator, "novela");
 }
 
-/** Atores que atuaram numa novela, ordenados por nome. */
+/** Atores que atuaram numa novela, do mais popular ao menos popular. */
 export function listAtoresByNovela(novela: string): string[] {
-  const node = getFullGraph().getElementById(novela);
-  if (node.empty()) return [];
-  const atores = node
-    .neighborhood('node[type = "ator"]')
-    .map((n) => n.data("label") as string);
-  return Array.from(new Set(atores)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return neighborsByPopularity(novela, "ator");
 }
 
 /**
