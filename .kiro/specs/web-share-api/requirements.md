@@ -12,7 +12,7 @@ Esta funcionalidade substitui a abordagem atual de compartilhamento via Facebook
 - **Clipboard_API**: API nativa do navegador (`navigator.clipboard.writeText`) que permite copiar texto para a área de transferência do usuário.
 - **Botão_Compartilhar**: Botão na interface do ModalEndGame que aciona o compartilhamento do resultado do jogo.
 - **Caminho_do_Jogo**: Sequência ordenada de nós (atores e novelas) que conecta os dois atores iniciais do jogo.
-- **Domínio_do_Jogo**: URL base do jogo: `https://conecteosglobais.igormarcelo.dev.br/`.
+- **Domínio_do_Jogo**: URL base do jogo: `https://conecte-os-globais.amplify.app/`.
 - **GameNode**: Interface TypeScript que representa um nó no Caminho_do_Jogo, contendo `name` (string) e `type` ("ator" | "novela").
 - **Share_Module**: Módulo utilitário TypeScript (`lib/share.ts`) que contém as funções puras de geração de texto e compartilhamento.
 

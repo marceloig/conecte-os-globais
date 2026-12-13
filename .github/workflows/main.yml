@@ -6,10 +6,10 @@
 #   Só o merge publica em produção; um PR nunca chega lá.
 # O build roda no Amplify, que também aplica as migrations novas no Postgres do ambiente.
 #
-# AWS (conta 349421152267), provedor OIDC do GitHub e uma role por ambiente:
-#   preview:    arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-preview
+# AWS (conta <ACCOUNT_ID>), provedor OIDC do GitHub e uma role por ambiente:
+#   preview:    arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-preview
 #               trust restrita a repo:marceloig/conecte-os-globais:environment:preview
-#   production: arn:aws:iam::349421152267:role/github-actions-conecte-os-globais-deploy
+#   production: arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-deploy
 #               trust restrita a repo:marceloig/conecte-os-globais:environment:production
 # Cada role só publica no próprio ambiente. Detalhes e políticas em docs/08-deploy-infraestrutura.md.
 #

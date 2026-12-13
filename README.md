@@ -18,7 +18,7 @@ Navegador (React + Vite + Cytoscape.js)
    │  /api/v1/atores|novelas/{name} (imagens)          ──► Servidor Node (Hono) ──► TMDB
 ```
 - **Produção:** https://conecte-os-globais.amplify.app
-- **Preview:** https://preview-wbaj--conecte-os-globais.amplify.app
+- **Preview:** https://<id-do-preview>--conecte-os-globais.amplify.app
 
 Documentação técnica completa em [`docs/`](./docs/README.md).
 ## 🚀 Tecnologias Utilizadas
