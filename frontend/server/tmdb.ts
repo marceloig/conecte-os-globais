@@ -4,7 +4,16 @@
  * Docs: https://developers.themoviedb.org/3
  */
 export const TMDB_BASE_URL = "https://api.themoviedb.org/3";
-export const TMDB_IMAGE_URL = "https://image.tmdb.org/t/p/original";
+export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
+
+/**
+ * Tamanho das imagens pedidas ao TMDB. O nó do tabuleiro tem 72 px e, com o zoom de
+ * enquadramento (até 1,3×) numa tela 2×, precisa de ~190 px: `w185` basta. O "original"
+ * pesava 70–550 KB por imagem; `w185` pesa 16–25 KB. Perfis só têm w45, w185, h632 e
+ * original; pôsteres têm w92…w780 e original.
+ */
+export const IMAGE_SIZE = { profile: "w185", poster: "w185" } as const;
+export type ImageKind = keyof typeof IMAGE_SIZE;
 
 export class TMDBError extends Error {
   constructor(
@@ -83,7 +92,7 @@ export class TMDBClient {
   }
 }
 
-/** URL completa da imagem ou "" quando o TMDB não tem imagem. */
-export function imageUrl(path: string | null | undefined): string {
-  return path ? `${TMDB_IMAGE_URL}${path}` : "";
+/** URL completa da imagem no tamanho do tipo, ou "" quando o TMDB não tem imagem. */
+export function imageUrl(path: string | null | undefined, kind: ImageKind): string {
+  return path ? `${TMDB_IMAGE_BASE}/${IMAGE_SIZE[kind]}${path}` : "";
 }

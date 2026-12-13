@@ -45,11 +45,12 @@ Nome do ator com a URL da foto de perfil do primeiro resultado de `/search/perso
 {
   "id": "Aisha Jambo",
   "name": "Aisha Jambo",
-  "img": "https://image.tmdb.org/t/p/original/gXKT4cBmlq9YEUZ408jcav74ZQa.jpg"
+  "img": "https://image.tmdb.org/t/p/w185/gXKT4cBmlq9YEUZ408jcav74ZQa.jpg"
 }
 ```
 
-`img` é `""` quando o TMDB não tem foto.
+`img` é `""` quando o TMDB não tem foto (o tabuleiro mostra a imagem padrão). As URLs vêm
+no tamanho `w185` (ver [03 - Backend](./03-backend.md)).
 
 ### `GET /api/v1/novelas/{name}`
 
@@ -66,7 +67,7 @@ em `/search/tv` no TMDB.
 {
   "id": "Cama de Gato",
   "name": "Cama de Gato",
-  "img": "https://image.tmdb.org/t/p/original/2MUm6SvV8DdGNeXVS8dfTUCnXx7.jpg"
+  "img": "https://image.tmdb.org/t/p/w185/2MUm6SvV8DdGNeXVS8dfTUCnXx7.jpg"
 }
 ```
 
