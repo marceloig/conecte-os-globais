@@ -96,8 +96,26 @@ scrapy crawl novelas -O novelas.csv
 
 ## Fluxo de Trabalho
 
-Toda mudança de código vem com testes (Vitest) e passa em `npm test` antes do PR; o
-GitHub Actions roda os testes e o build em cada PR.
+Toda mudança (código, configuração, migrations, docs) é feita numa branch própria e chega
+à `main` por pull request. A regra completa está no steering
+[`.kiro/steering/git-workflow.md`](../.kiro/steering/git-workflow.md).
+
+1. Criar a branch a partir da `main` atualizada:
+   ```bash
+   git fetch origin
+   git switch -c feat/minha-mudanca origin/main
+   ```
+2. Fazer a mudança com testes (Vitest) e commits pequenos no padrão
+   [Conventional Commits](https://www.conventionalcommits.org/) (`feat(ui): ...`, `fix(data): ...`).
+3. Conferir antes de cada commit: `cd frontend && npm run test && npm run build`.
+4. Opcional: publicar a branch no `preview` com `aws amplifygen3 deploy` e testar lá.
+5. Enviar e abrir o PR:
+   ```bash
+   git push -u origin feat/minha-mudanca
+   gh pr create --base main --fill
+   ```
+   O GitHub Actions roda os testes e o build no PR.
+6. O merge na `main` publica em produção (ver [08 - Deploy](./08-deploy-infraestrutura.md)).
 
 ### Adicionando uma nova consulta de grafo
 
@@ -118,7 +136,7 @@ GitHub Actions roda os testes e o build em cada PR.
 1. `aws amplifygen3 local migration create --description "o que muda"`.
 2. Escrever o SQL no arquivo novo (tabela nova: com `grant`, `enable row level security` e políticas).
 3. `aws amplifygen3 local migration apply` e testar.
-4. `aws amplifygen3 deploy` (preview), conferir, e então produção.
+4. `aws amplifygen3 deploy` (preview) e conferir. A migration chega à produção com o merge do PR.
 
 Nunca edite uma migration já aplicada, e não rode `npm run build:migrations` por cima das
 existentes: o Amplify recusa arquivos alterados (`checksum_mismatch`). Detalhes em
@@ -131,13 +149,20 @@ existentes: o Amplify recusa arquivos alterados (`checksum_mismatch`). Detalhes 
 
 ## Estrutura de Branches
 
+Não há branch `develop`: cada branch sai da `main` e volta para ela por PR.
+
 ```
-main            ← Produção (push → deploy em production)
-├── develop     ← Desenvolvimento
-│   ├── feature/nome-da-feature
-│   ├── fix/nome-do-bug
-│   └── chore/nome-da-tarefa
+main                     ← Produção (merge de PR → deploy em production)
+├── feat/<descricao>     ← nova funcionalidade ou comportamento visível
+├── fix/<descricao>      ← correção de bug ou de dados
+├── refactor/<descricao> ← mudança de código sem mudar comportamento
+├── chore/<descricao>    ← ferramentas, dependências, limpeza
+├── docs/<descricao>     ← só documentação
+└── ci/<descricao>       ← GitHub Actions e pipeline de deploy
 ```
+
+Nomes em minúsculas, palavras separadas por hífen e sem acento (ex.: `fix/artist-names`).
+Não se faz commit nem push direto na `main`, nem force-push em branch já enviada.
 
 ## Obtendo Token TMDB
 
