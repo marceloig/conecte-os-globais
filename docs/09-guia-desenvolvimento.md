@@ -108,14 +108,15 @@ Toda mudança (código, configuração, migrations, docs) é feita numa branch p
 2. Fazer a mudança com testes (Vitest) e commits pequenos no padrão
    [Conventional Commits](https://www.conventionalcommits.org/) (`feat(ui): ...`, `fix(data): ...`).
 3. Conferir antes de cada commit: `cd frontend && npm run test && npm run build`.
-4. Opcional: publicar a branch no `preview` com `aws amplifygen3 deploy` e testar lá.
+4. Opcional: publicar a branch no `preview` antes do PR com `aws amplifygen3 deploy` e testar lá.
 5. Enviar e abrir o PR:
    ```bash
    git push -u origin feat/minha-mudanca
    gh pr create --base main --fill
    ```
-   O GitHub Actions roda os testes e o build no PR.
-6. O merge na `main` publica em produção (ver [08 - Deploy](./08-deploy-infraestrutura.md)).
+   O GitHub Actions roda os testes e o build no PR e, se passarem, publica no `preview`.
+   Confira lá; a URL aparece no PR. O preview é um só: o último PR publicado é o que está no ar.
+6. Só o merge na `main` publica em produção (ver [08 - Deploy](./08-deploy-infraestrutura.md)).
 
 ### Adicionando uma nova consulta de grafo
 
@@ -136,7 +137,8 @@ Toda mudança (código, configuração, migrations, docs) é feita numa branch p
 1. `aws amplifygen3 local migration create --description "o que muda"`.
 2. Escrever o SQL no arquivo novo (tabela nova: com `grant`, `enable row level security` e políticas).
 3. `aws amplifygen3 local migration apply` e testar.
-4. `aws amplifygen3 deploy` (preview) e conferir. A migration chega à produção com o merge do PR.
+4. Abrir o PR: o Actions aplica a migration no `preview`. Conferir lá. A migration chega à
+   produção com o merge do PR.
 
 Nunca edite uma migration já aplicada, e não rode `npm run build:migrations` por cima das
 existentes: o Amplify recusa arquivos alterados (`checksum_mismatch`). Detalhes em

@@ -7,7 +7,7 @@ description: "Git workflow: every change is developed on a feature branch and re
 
 Every change to this repository (code, config, migrations, docs, steering) is developed on its
 own branch. `main` only receives work through a merged pull request: a push to `main` deploys
-to **production** (`.github/workflows/main.yml`).
+to **production** (`.github/workflows/main.yml`). A pull request deploys only to **preview**.
 
 Read-only work (answering questions, investigating, reviewing) needs no branch.
 
@@ -50,8 +50,8 @@ Read-only work (answering questions, investigating, reviewing) needs no branch.
 - Tests and build must pass before each commit that touches code:
   `cd frontend && npm run test && npm run build`.
 - A new database migration goes on the branch like any other change. Deploying the branch to
-  `preview` (`aws amplifygen3 deploy`) applies it to the preview database, which all CLI
-  previews share.
+  `preview` (`aws amplifygen3 deploy`, or opening/updating its pull request) applies it to the
+  preview database, which every PR and CLI preview shares.
 
 ## Finishing
 
