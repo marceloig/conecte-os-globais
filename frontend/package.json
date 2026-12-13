@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build:migrations": "python3 scripts/build-migrations.py",
+    "build:popularity": "node scripts/build-popularity.mjs",
     "dev": "vite",
     "dev:server": "tsx watch server/index.ts",
     "build": "tsc -b && vite build && tsc -p tsconfig.server.json",

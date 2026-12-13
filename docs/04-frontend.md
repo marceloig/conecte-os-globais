@@ -92,9 +92,13 @@ tabelas limita o acesso a leitura.
 
 | Função | Descrição |
 |--------|-----------|
-| `getRandomAtor()` | Sorteia um ator (sobre `nodes('[type="ator"]')`) |
-| `listNovelasByAtor(name)` | Novelas vizinhas de um ator, ordenadas e únicas |
-| `listAtoresByNovela(name)` | Atores vizinhos de uma novela, ordenados e únicos |
+| `getRandomAtor()` | Sorteia um ator com peso `popularity²` (piso 0,1 para quem não tem nota), em `DRAW_EXPONENT` e `MIN_DRAW_POPULARITY` |
+| `listNovelasByAtor(name)` | Novelas vizinhas de um ator, únicas, da mais popular à menos popular |
+| `listAtoresByNovela(name)` | Atores vizinhos de uma novela, únicos, do mais popular ao menos popular |
+
+As listas desempatam pelo número de vizinhos no grafo e depois pelo nome; quem não tem
+nota do TMDB vai para o fim. Com o peso ao quadrado, os 200 artistas mais populares saem
+em cerca de 30% dos sorteios (seriam 2,6% num sorteio uniforme).
 | `findFilterShortestPath(iniciais, jogados)` | Caminho mais curto entre os 2 iniciais, restrito aos nós jogados, via `cy.aStar({ directed:false })` sobre o subgrafo induzido |
 
 Detalhes do modelo de dados em [05 - Dados do Grafo](./05-banco-de-dados.md).
@@ -115,7 +119,7 @@ O botão "Novo jogo" fica em "Carregando..." enquanto o grafo carrega e mostra
 
 ### Função `newGame()`
 
-1. Sorteia **localmente** dois atores distintos com `getRandomAtor()`.
+1. Sorteia **localmente** dois atores distintos com `getRandomAtor()`, que favorece os mais populares.
 2. Busca a **imagem** de cada um em `GET /api/v1/atores/{name}`.
 3. Semeia o board (`boardRef.current.reset(left, right)`).
 

@@ -13,7 +13,8 @@ public.nodes                         public.edges
 │ id    text  PK           │◀────────│ source_id  text  FK → nodes.id        │
 │ label text  'Ator'|'Novela'│◀──────│ target_id  text  FK → nodes.id        │
 │ name  text               │         │ id         text  PK                   │
-│ unique (label, name)     │         │ label      text  default 'ACTED_IN'   │
+│ popularity real (null)   │         │ label      text  default 'ACTED_IN'   │
+│ unique (label, name)     │         │                                       │
 └──────────────────────────┘         │ personagem text  (nullable)           │
                                      │ unique (source_id, target_id, label)  │
                                      └───────────────────────────────────────┘
@@ -95,6 +96,32 @@ Lidiane` → `Tony Ramos`.
 Não foram alterados: apóstrofos de sobrenome (`D’Ávila`), `Jr.`, sobrenomes com "e"
 (`Corrêa e Castro`) e duplas reais (`Zezé di Camargo e Luciano`).
 
+### Popularidade (TMDB)
+
+`nodes.popularity` guarda o campo `popularity` do TMDB, que mede as visualizações diárias
+da página da pessoa ou série somadas ao histórico ([doc do TMDB](https://developer.themoviedb.org/docs/popularity-and-trending)).
+O jogo usa a coluna para sortear os artistas iniciais (os mais populares saem mais) e para
+ordenar as listas de novelas e de elenco.
+
+A migração `*_add_node_popularity.sql` é gerada por `frontend/scripts/build-popularity.mjs`,
+que lê os nós do stack local e consulta o TMDB uma vez por nó:
+
+```bash
+cd frontend
+aws amplifygen3 local run          # stack local com as migrações aplicadas
+TMDB_API_TOKEN=... npm run build:popularity
+```
+
+| Tipo | Regra de busca | Achados (dez/2026) |
+|---|---|---|
+| Artista | Primeira pessoa de `/search/person` com trabalho brasileiro ou em português em `known_for`; senão a primeira, se tiver crédito em série brasileira | 5.635 de 7.607 |
+| Novela | Primeira série brasileira de `/search/tv` com o mesmo título, sem os sufixos `- 2ª versão`, `- Novela`, `(1980)` | 276 de 303 |
+
+A regra para artistas descarta homônimos estrangeiros (com só o primeiro resultado,
+"Johnson" e "Michele" ficavam no topo). Temporadas de Malhação não existem no TMDB e ficam
+sem nota. Quem não é achado fica com `popularity` nulo. A popularidade muda todo dia: para
+atualizar, rode o script de novo e aplique a migração **nova** que ele gera.
+
 ### Atualizando os dados
 
 Migrations aplicadas **não podem ser editadas** (o Amplify guarda o checksum de cada
@@ -134,9 +161,9 @@ monta um Cytoscape **headless**, no formato de *elements*:
 
 | Cypher (Neo4j) | Agora |
 |---|---|
-| `MATCH (a:Atores) RETURN a ORDER BY rand() LIMIT 1` | `getRandomAtor()` |
-| `MATCH (a {name:$n})-[:atua_em]->(n) RETURN n ORDER BY n.name` | `listNovelasByAtor(name)` |
-| `MATCH (a)-[:atua_em]->(n {name:$n}) RETURN a ORDER BY a.name` | `listAtoresByNovela(name)` |
+| `MATCH (a:Atores) RETURN a ORDER BY rand() LIMIT 1` | `getRandomAtor()`, agora com peso pela popularidade |
+| `MATCH (a {name:$n})-[:atua_em]->(n) RETURN n ORDER BY n.name` | `listNovelasByAtor(name)`, agora por popularidade |
+| `MATCH (a)-[:atua_em]->(n {name:$n}) RETURN a ORDER BY a.name` | `listAtoresByNovela(name)`, agora por popularidade |
 | `shortestPath((src)-[*]-(tgt)) WHERE ALL(n IN nodes(path) WHERE n.name IN $jogados)` | `findFilterShortestPath(iniciais, jogados)` |
 
 O `WHERE ALL` é satisfeito por construção: monta-se o subgrafo induzido pelos nós jogados
