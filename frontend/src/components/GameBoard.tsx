@@ -18,6 +18,8 @@ import { Box, Flex, Popover } from "@radix-ui/themes";
 import { PlusIcon } from "@radix-ui/react-icons";
 import VsButton from "./VsButton";
 import { fitCapped } from "@/lib/viewport";
+import { nodeData } from "@/lib/boardNode";
+import { DEFAULT_IMAGES, watchImage } from "@/lib/defaultImages";
 import axios from "axios";
 import { API_BASE } from "@/config/env";
 import {
@@ -62,29 +64,6 @@ const COLORS = {
   pathLabel: "#3f8a35",
   nodeBg: "#120d26",
 };
-
-/**
- * Monta o `data` de um nó, incluindo `img` SOMENTE quando houver URL não-vazia.
- * Cytoscape rejeita `background-image: ` vazio; sem a chave `img`, o seletor
- * node[img] não casa e o nó mostra só o fundo colorido (fallback sem avatar).
- */
-function nodeData(d: {
-  name: string;
-  type: NodeType;
-  img?: string;
-  direction: "left" | "right";
-  initial?: boolean;
-}): Record<string, unknown> {
-  const data: Record<string, unknown> = {
-    id: d.name,
-    label: d.name,
-    type: d.type,
-    direction: d.direction,
-  };
-  if (d.img) data.img = d.img;
-  if (d.initial) data.initial = true;
-  return data;
-}
 
 /**
  * Destaca visualmente o caminho vencedor no fim do jogo: os nós do caminho
@@ -136,6 +115,17 @@ function highlightWinningPath(cy: Core, result: ShortestPathResult): void {
   }
 }
 
+/** se a imagem do TMDB não carregar, troca pela imagem padrão do tipo */
+function applyDefaultIfBroken(cy: Core, id: string, type: NodeType): void {
+  const node = cy.getElementById(id);
+  const img = node.data("img") as string | undefined;
+  if (!img) return;
+  watchImage(img, () => {
+    const current = cy.getElementById(id);
+    if (!current.empty() && current.data("img") === img) current.data("img", DEFAULT_IMAGES[type]);
+  });
+}
+
 const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -181,7 +171,7 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
           },
         },
         {
-          // só aplica a imagem quando `img` existe e é não-vazio
+          // `img` é a foto/pôster do TMDB ou a imagem padrão (lib/defaultImages)
           selector: "node[img]",
           style: { "background-image": "data(img)" },
         },
@@ -362,6 +352,7 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
         data: nodeData({ name: row.name, type: row.type, img, direction: source.direction }),
         position: { x: basePos.x + (source.direction === "left" ? -120 : 120), y: basePos.y + 150 },
       });
+      applyDefaultIfBroken(cy, row.name, row.type);
 
       // auto-conecta a TODOS os nós já no tabuleiro que são vizinhos no grafo completo
       const neighborNames =
@@ -412,6 +403,8 @@ const GameBoard = forwardRef<GameBoardHandle, GameBoardProps>(({ onWin }, ref) =
           position: rightPos,
         },
       ]);
+      applyDefaultIfBroken(cy, left.name, "ator");
+      applyDefaultIfBroken(cy, right.name, "ator");
       fitCapped(cy, 80);
     },
     getPath: () => lastPathRef.current,

@@ -35,6 +35,8 @@ frontend/
 │   │   ├── backend.ts              # Cliente do backend Amplify
 │   │   ├── graph.ts                # Carga do grafo + Cytoscape headless
 │   │   ├── viewport.ts             # fitCapped(): enquadra o tabuleiro com zoom máximo
+│   │   ├── defaultImages.ts        # imagens padrão (SVG) de artista e novela
+│   │   ├── boardNode.ts            # nodeData(): dados de um nó do tabuleiro
 │   │   ├── share.ts                # Compartilhamento do resultado
 │   │   └── utils.ts                # Utilitário cn() (clsx + twMerge)
 │   └── tests/                      # Vitest (lib/ e components/)
@@ -187,6 +189,22 @@ tabuleiro), OSD, barras de cor (`idle`/`loading`), "fora do ar" (`error`) e tarj
   **auto-conecta** arestas para todos os nós já no board que sejam vizinhos no grafo
   completo; reposiciona com layout `cose`.
 - Dispara `findFilterShortestPath` sempre que há ≥ 3 nós e destaca o caminho vencedor.
+
+### Imagens padrão (`lib/defaultImages.ts`)
+
+Quando o TMDB não tem foto ou pôster, a busca em `/api/v1` falha, ou a imagem não carrega
+(erro ou mais de 15 s), o nó recebe uma imagem padrão:
+
+| Tipo | Imagem |
+|---|---|
+| Artista | Estrela branca sobre as listras do tema (as "estrelas da Globo") |
+| Novela | TV com as barras de cor, a novela "no ar" |
+
+São SVGs embutidos como data URI, sem arquivo extra. `nodeData()` (`lib/boardNode.ts`)
+sempre preenche `img` com `imageOrDefault()`, e `watchImage()` troca pela padrão uma URL
+do TMDB que não carregue. O SVG declara `width`/`height`: sem isso o navegador o trata como
+300×150 e o Cytoscape corta a imagem fora do centro. Desenho próprio; a estrela usa o
+traçado do ícone `star` do Lucide (ISC). Logos e marcas da Globo não são usados.
 
 ### `ModalEndGame.tsx`
 
