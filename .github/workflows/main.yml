@@ -4,7 +4,9 @@
 #   (`aws amplifygen3 deploy -e preview`). PRs de fork não publicam.
 # - Push na main (merge do PR): testes + build e, se passarem, deploy em `production`.
 #   Só o merge publica em produção; um PR nunca chega lá.
-# O build roda no Amplify, que também aplica as migrations novas no Postgres do ambiente.
+# O build roda no próprio job (var download, build, `deploy --prebuilt`), como na doc
+# "Deploy with GitHub Actions" do Amplify. O deploy também envia frontend/migrations/ e aplica
+# as migrations novas no Postgres do ambiente.
 #
 # AWS (conta <ACCOUNT_ID>), provedor OIDC do GitHub e uma role por ambiente:
 #   preview:    arn:aws:iam::<ACCOUNT_ID>:role/github-actions-conecte-os-globais-preview
@@ -89,12 +91,30 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: github-amplify-preview
           aws-region: ${{ env.AWS_REGION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # Variáveis do ambiente vão para o .env antes do build (o front embute as de build).
+      # Segredos vêm só com o nome; o Amplify os injeta no deploy.
+      - name: Baixar variáveis do ambiente
+        env:
+          AWS_AMPLIFY_TELEMETRY: "0"
+        run: aws amplifygen3 var download --env preview
+      # Mesmo build de amplify.jsonc (deploy.build): tsc + vite + servidor Node em .amplify.
+      - name: Build
+        run: |
+          npm run build
+          npx @aws-amplifygen3/adapter-nodejs build --entrypoint server-dist/index.js --route /api --static-dir dist
+      # --prebuilt envia o build e também a pasta migrations/, que o deploy aplica no banco.
       - name: Deploy
         id: deploy
         env:
           AWS_AMPLIFY_TELEMETRY: "0"
         run: |
-          aws amplifygen3 deploy -e preview --app "$AMPLIFY_APP" | tee "$RUNNER_TEMP/deploy.out"
+          aws amplifygen3 deploy --prebuilt --env preview --app "$AMPLIFY_APP" | tee "$RUNNER_TEMP/deploy.out"
           # URL lida da saída da CLI (nunca montada à mão).
           url=$(grep -Eo 'https://[^" ]*\.amplify\.app' "$RUNNER_TEMP/deploy.out" | grep -v '\.backend\.' | head -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -125,7 +145,23 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: github-amplify-deploy
           aws-region: ${{ env.AWS_REGION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # --env production é obrigatório no download e no deploy; sem ele o alvo é preview.
+      - name: Baixar variáveis do ambiente
+        env:
+          AWS_AMPLIFY_TELEMETRY: "0"
+        run: aws amplifygen3 var download --env production
+      - name: Build
+        run: |
+          npm run build
+          npx @aws-amplifygen3/adapter-nodejs build --entrypoint server-dist/index.js --route /api --static-dir dist
+      # --prebuilt envia o build e também a pasta migrations/, que o deploy aplica no banco.
       - name: Deploy
         env:
           AWS_AMPLIFY_TELEMETRY: "0"
-        run: aws amplifygen3 deploy -e production --app "$AMPLIFY_APP"
+        run: aws amplifygen3 deploy --prebuilt --env production --app "$AMPLIFY_APP"

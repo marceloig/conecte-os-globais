@@ -111,8 +111,9 @@ código de terceiros com credenciais da AWS.
 
 Cada job de deploy usa o GitHub environment do ambiente (`preview` ou `production`), instala a AWS CLI v2 mais recente
 (a do runner pode não ter `amplifygen3`) e entra na AWS por **OIDC**, sem chaves de acesso
-guardadas no GitHub. O build roda no Amplify, que injeta as variáveis e os segredos do
-ambiente.
+guardadas no GitHub. O build roda no próprio job (`var download`, build e
+`deploy --prebuilt`); o deploy envia também `frontend/migrations/` e o Amplify injeta os
+segredos do ambiente em runtime.
 
 ### Configuração
 
